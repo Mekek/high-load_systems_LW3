@@ -2,19 +2,17 @@ package ifmo.poster.order.service;
 
 import static org.assertj.core.api.Assertions.assertThat;
 
-import feign.FeignException;
-import feign.Request;
-import feign.Response;
 import ifmo.poster.contracts.exception.ResourceNotFoundException;
 import ifmo.poster.order.client.UserClient;
+import ifmo.poster.order.config.ClientsProperties;
+import ifmo.poster.order.config.ResilienceConfig;
 import ifmo.poster.order.exception.ServiceUnavailableException;
-import java.nio.charset.StandardCharsets;
-import java.util.Collections;
 import java.util.concurrent.atomic.AtomicInteger;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.SpringBootConfiguration;
 import org.springframework.boot.autoconfigure.EnableAutoConfiguration;
+import org.springframework.boot.context.properties.EnableConfigurationProperties;
 import org.springframework.boot.hibernate.autoconfigure.HibernateJpaAutoConfiguration;
 import org.springframework.boot.jdbc.autoconfigure.DataSourceAutoConfiguration;
 import org.springframework.boot.liquibase.autoconfigure.LiquibaseAutoConfiguration;
@@ -29,10 +27,10 @@ import reactor.test.StepVerifier;
                 "spring.cloud.config.enabled=false",
                 "eureka.client.enabled=false",
                 "spring.cloud.discovery.enabled=false",
+                "clients.user-service.service-id=user-service",
+                "clients.event-service.service-id=event-service",
                 "resilience4j.retry.instances.userService.maxAttempts=2",
-                "resilience4j.retry.instances.userService.waitDuration=1ms",
-                "resilience4j.retry.instances.userService.ignoreExceptions=ifmo.poster.contracts.exception.ResourceNotFoundException",
-                "resilience4j.circuitbreaker.instances.userService.ignoreExceptions=ifmo.poster.contracts.exception.ResourceNotFoundException"
+                "resilience4j.retry.instances.userService.waitDuration=1ms"
         }
 )
 class ResilienceIntegrationTest {
@@ -41,15 +39,22 @@ class ResilienceIntegrationTest {
     private UserClientService service;
 
     @Autowired
+    private ClientsProperties clientsProperties;
+
+    @Autowired
     private AtomicInteger calls;
 
     @Test
-    void convertsFeignFailureToServiceUnavailableError() {
+    void convertsInfraFailureToServiceUnavailableWithServiceName() {
+        String expectedServiceId = clientsProperties.userService().serviceId();
+
         StepVerifier.create(service.getById(42L))
                 .expectErrorSatisfies(error -> {
                     assertThat(error).isInstanceOf(ServiceUnavailableException.class);
-                    assertThat(error.getMessage())
-                            .contains("Сервис пользователей временно недоступен")
+                    ServiceUnavailableException unavailable = (ServiceUnavailableException) error;
+                    assertThat(unavailable.getServiceName()).isEqualTo(expectedServiceId);
+                    assertThat(unavailable.getMessage())
+                            .contains(expectedServiceId)
                             .contains("userId=42");
                 })
                 .verify();
@@ -58,7 +63,7 @@ class ResilienceIntegrationTest {
     }
 
     @Test
-    void convertsFeign404ToResourceNotFound() {
+    void propagatesBusinessNotFoundWithoutRetry() {
         calls.set(0);
         StepVerifier.create(service.getById(0L))
                 .expectErrorSatisfies(error -> {
@@ -76,7 +81,8 @@ class ResilienceIntegrationTest {
             HibernateJpaAutoConfiguration.class,
             LiquibaseAutoConfiguration.class
     })
-    @Import(UserClientService.class)
+    @EnableConfigurationProperties(ClientsProperties.class)
+    @Import({UserClientService.class, ResilienceConfig.class})
     static class TestApplication {
 
         @Bean
@@ -89,23 +95,7 @@ class ResilienceIntegrationTest {
             return userId -> {
                 calls.incrementAndGet();
                 if (userId != null && userId == 0L) {
-                    Request request = Request.create(
-                            Request.HttpMethod.GET,
-                            "/internal/users/0",
-                            Collections.emptyMap(),
-                            null,
-                            StandardCharsets.UTF_8,
-                            null
-                    );
-                    throw FeignException.errorStatus(
-                            "getById",
-                            Response.builder()
-                                    .status(404)
-                                    .reason("Not Found")
-                                    .request(request)
-                                    .headers(Collections.emptyMap())
-                                    .build()
-                    );
+                    throw new ResourceNotFoundException("Пользователь не найден: id=" + userId);
                 }
                 throw new IllegalStateException("user-service is down");
             };

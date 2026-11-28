@@ -6,6 +6,7 @@ import static org.mockito.Mockito.when;
 import ifmo.poster.contracts.enums.Role;
 import ifmo.poster.contracts.user.UserDto;
 import ifmo.poster.order.client.UserClient;
+import ifmo.poster.order.config.ClientsProperties;
 import java.util.concurrent.atomic.AtomicReference;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
@@ -19,6 +20,9 @@ class UserClientServiceTest {
     @Mock
     private UserClient userClient;
 
+    @Mock
+    private ClientsProperties clientsProperties;
+
     @Test
     void movesBlockingFeignCallToBoundedElasticScheduler() {
         AtomicReference<String> clientThread = new AtomicReference<>();
@@ -28,7 +32,7 @@ class UserClientServiceTest {
             return expected;
         });
 
-        StepVerifier.create(new UserClientService(userClient).getById(7L))
+        StepVerifier.create(new UserClientService(userClient, clientsProperties).getById(7L))
                 .expectNext(expected)
                 .verifyComplete();
 

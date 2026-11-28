@@ -17,7 +17,13 @@ spring:
 
 eureka:
   client:
-    enabled: false 
+    enabled: false
+
+clients:
+  user-service:
+    service-id: user-service
+  event-service:
+    service-id: event-service
 
 resilience4j:
   retry:
