@@ -24,7 +24,13 @@ public class OrderExceptionHandler {
     @ExceptionHandler(ServiceUnavailableException.class)
     @ResponseStatus(HttpStatus.SERVICE_UNAVAILABLE)
     public ProblemDetail handleServiceUnavailable(ServiceUnavailableException exception) {
-        return problem(HttpStatus.SERVICE_UNAVAILABLE, "Зависимый сервис недоступен", exception.getMessage());
+        ProblemDetail problemDetail = problem(
+                HttpStatus.SERVICE_UNAVAILABLE,
+                "Зависимый сервис недоступен",
+                exception.getMessage()
+        );
+        problemDetail.setProperty("service", exception.getServiceName());
+        return problemDetail;
     }
 
     @ExceptionHandler(ResourceNotFoundException.class)

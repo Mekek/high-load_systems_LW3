@@ -16,7 +16,7 @@ import reactor.core.publisher.Mono;
  * Вызовы неблокирующие: возвращают {@link Mono}, без boundedElastic-обёртки.
  */
 @ReactiveFeignClient(
-        name = "event-service",
+        name = "${clients.event-service.service-id}",
         url = "${clients.event-service.url:}",
         path = "/internal/events"
 )

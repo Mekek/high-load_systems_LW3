@@ -1,6 +1,12 @@
 server:
   port: 8083
 
+clients:
+  user-service:
+    service-id: user-service
+  event-service:
+    service-id: event-service
+
 spring:
   application:
     name: order-service
@@ -31,7 +37,6 @@ spring:
             connectTimeout: 3000
             readTimeout: 5000
 
-
 resilience4j:
   circuitbreaker:
     instances:
@@ -40,30 +45,19 @@ resilience4j:
         failureRateThreshold: 50
         waitDurationInOpenState: 10s
         permittedNumberOfCallsInHalfOpenState: 3
-        ignoreExceptions:
-          - ifmo.poster.contracts.exception.ResourceNotFoundException
       eventService:
         slidingWindowSize: 10
         failureRateThreshold: 50
         waitDurationInOpenState: 10s
         permittedNumberOfCallsInHalfOpenState: 3
-        ignoreExceptions:
-          - ifmo.poster.contracts.exception.ResourceNotFoundException
   retry:
     instances:
       userService:
         maxAttempts: 3
         waitDuration: 300ms
-        ignoreExceptions:
-          - ifmo.poster.contracts.exception.ResourceNotFoundException
       eventService:
         maxAttempts: 3
         waitDuration: 300ms
-        ignoreExceptions:
-          - ifmo.poster.contracts.exception.ResourceNotFoundException
-
-
-
 
 eureka:
   client:
