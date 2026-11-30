@@ -28,5 +28,4 @@ openapi:
 
 security:
   jwt:
-    secret: test-poster-jwt-secret-with-at-least-32-bytes
     expiration-seconds: 3600

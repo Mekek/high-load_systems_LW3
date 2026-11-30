@@ -5,6 +5,8 @@ import com.fasterxml.jackson.databind.ObjectMapper;
 import java.nio.charset.StandardCharsets;
 import java.util.LinkedHashMap;
 import java.util.Map;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
 import org.springframework.core.annotation.Order;
 import org.springframework.core.io.buffer.DataBuffer;
 import org.springframework.http.HttpStatus;
@@ -20,6 +22,8 @@ import reactor.core.publisher.Mono;
 @Order(-2)
 public class GatewayErrorWebExceptionHandler implements WebExceptionHandler {
 
+    private static final Logger log = LoggerFactory.getLogger(GatewayErrorWebExceptionHandler.class);
+
     private final ObjectMapper objectMapper;
 
     public GatewayErrorWebExceptionHandler(ObjectMapper objectMapper) {
@@ -33,6 +37,9 @@ public class GatewayErrorWebExceptionHandler implements WebExceptionHandler {
         }
 
         HttpStatus status = resolveStatus(ex);
+        if (status.is5xxServerError()) {
+            log.error("Gateway error on path={}", exchange.getRequest().getURI().getPath(), ex);
+        }
         String title = switch (status) {
             case NOT_FOUND -> "Маршрут или сервис не найден";
             case SERVICE_UNAVAILABLE -> "Сервис временно недоступен";
@@ -94,9 +101,7 @@ public class GatewayErrorWebExceptionHandler implements WebExceptionHandler {
                     "Зависимый сервис для пути " + path + " сейчас недоступен. Повторите запрос чуть позже.";
             case NOT_FOUND -> "Не найден маршрут или инстанс сервиса для пути " + path;
             case GATEWAY_TIMEOUT -> "Превышено время ожидания ответа сервиса для пути " + path;
-            default -> ex.getMessage() == null || ex.getMessage().isBlank()
-                    ? "Шлюз не смог обработать запрос к " + path
-                    : ex.getMessage();
+            default -> "Шлюз не смог обработать запрос к " + path;
         };
     }
 }

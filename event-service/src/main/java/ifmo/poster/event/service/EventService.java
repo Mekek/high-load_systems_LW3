@@ -28,8 +28,10 @@ import java.util.Set;
 import java.util.stream.Collectors;
 
 import ifmo.poster.event.config.EventProperties;
+import ifmo.poster.security.AuthenticatedUser;
 import lombok.RequiredArgsConstructor;
 import org.springframework.r2dbc.core.DatabaseClient;
+import org.springframework.security.access.AccessDeniedException;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.reactive.TransactionalOperator;
 import reactor.core.publisher.Flux;
@@ -83,8 +85,8 @@ public class EventService {
                 .then();
     }
 
-    public Mono<EventResponse> getById(Long id) {
-        return requireEvent(id).flatMap(this::toResponse);
+    public Mono<EventResponse> getById(Long id, AuthenticatedUser actor) {
+        return requireVisibleEvent(id, actor).flatMap(this::toResponse);
     }
 
     public Mono<EventBriefDto> getBriefById(Long id) {
@@ -92,10 +94,19 @@ public class EventService {
                 .flatMap(event -> Mono.just(EventMapper.toBrief(event)));
     }
 
-    public Mono<List<EventResponse>> findNextBatch(Long afterId, int limit, EventStatus status) {
+    public Mono<List<EventResponse>> findNextBatch(
+            Long afterId,
+            int limit,
+            EventStatus status,
+            AuthenticatedUser actor
+    ) {
         Pagination.validateLimit(limit);
+        if (!actor.canViewAllEvents() && status != null && status != EventStatus.ACTIVE) {
+            return Mono.error(new AccessDeniedException("Недостаточно прав для просмотра неактивных событий"));
+        }
+        EventStatus effectiveStatus = actor.canViewAllEvents() ? status : EventStatus.ACTIVE;
         long cursor = afterId == null ? 0L : afterId;
-        String statusFilter = status == null ? null : status.name();
+        String statusFilter = effectiveStatus == null ? null : effectiveStatus.name();
         return eventRepository.findNextBatchOfEvents(statusFilter, cursor, limit)
                 .concatMap(this::toResponse)
                 .collectList();
@@ -139,6 +150,15 @@ public class EventService {
                 .flatMap(event -> eventTagRepository.deleteByEventId(event.getId()).thenReturn(event))
                 .flatMap(event -> eventRepository.deleteById(event.getId()));
         return transactionalOperator.transactional(pipeline);
+    }
+
+    Mono<Event> requireVisibleEvent(Long id, AuthenticatedUser actor) {
+        return requireEvent(id).flatMap(event -> {
+            if (!actor.canViewAllEvents() && event.getStatus() != EventStatus.ACTIVE) {
+                return Mono.error(new AccessDeniedException("Недостаточно прав для просмотра события"));
+            }
+            return Mono.just(event);
+        });
     }
 
     Mono<Event> requireEvent(Long id) {

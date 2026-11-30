@@ -18,6 +18,11 @@ public record AuthenticatedUser(Long id, String userName, Role role) {
         return role == Role.SUPERVISOR || role == Role.CENSOR;
     }
 
+    /** Просмотр всех событий независимо от статуса (PENDING / BLOCKED / ACTIVE). */
+    public boolean canViewAllEvents() {
+        return role == Role.SUPERVISOR || role == Role.ADMIN || role == Role.CENSOR;
+    }
+
     public boolean owns(Long userId) {
         return id != null && id.equals(userId);
     }

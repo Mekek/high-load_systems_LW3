@@ -138,6 +138,22 @@ public class OrderPersistenceService {
                 .filter(id -> id != null && !id.isBlank())
                 .toList();
     }
+    
+    @Transactional(readOnly = true)
+    public List<String> reservationIdsForCancellation(Long orderId) {
+    Order order = requireDetailed(orderId);
+    if (order.getStatus() == OrderStatus.CANCELLED) {
+        return List.of(); 
+    }
+    if (order.getStatus() == OrderStatus.CONFIRMED) {
+        throw new ConflictException("Подтверждённый заказ нельзя отменить: id=" + orderId);
+    }
+    return order.getItems().stream()
+            .map(OrderItem::getReservationId)
+            .filter(id -> id != null && !id.isBlank())
+            .toList();
+}
+
 
     private Order requireDetailed(Long id) {
         return orderRepository.findDetailedById(id)

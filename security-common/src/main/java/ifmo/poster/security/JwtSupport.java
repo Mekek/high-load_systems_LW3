@@ -1,82 +1,208 @@
 package ifmo.poster.security;
 
+import com.nimbusds.jose.JOSEException;
+import com.nimbusds.jose.JWSAlgorithm;
+import com.nimbusds.jose.jwk.JWKSet;
+import com.nimbusds.jose.jwk.KeyUse;
+import com.nimbusds.jose.jwk.RSAKey;
+import com.nimbusds.jose.jwk.source.ImmutableJWKSet;
 import ifmo.poster.contracts.enums.Role;
-import java.nio.charset.StandardCharsets;
+import java.security.KeyFactory;
+import java.security.KeyPair;
+import java.security.KeyPairGenerator;
+import java.security.NoSuchAlgorithmException;
+import java.security.interfaces.RSAPrivateKey;
+import java.security.interfaces.RSAPublicKey;
+import java.security.spec.InvalidKeySpecException;
+import java.security.spec.PKCS8EncodedKeySpec;
+import java.security.spec.X509EncodedKeySpec;
+import java.time.Duration;
+import java.time.Instant;
+import java.util.Base64;
 import java.util.List;
-import javax.crypto.SecretKey;
-import javax.crypto.spec.SecretKeySpec;
+import java.util.UUID;
 import org.springframework.core.convert.converter.Converter;
 import org.springframework.security.authentication.AbstractAuthenticationToken;
 import org.springframework.security.core.authority.SimpleGrantedAuthority;
-import org.springframework.security.oauth2.jose.jws.MacAlgorithm;
+import org.springframework.security.oauth2.jose.jws.SignatureAlgorithm;
+import org.springframework.security.oauth2.jwt.JwsHeader;
 import org.springframework.security.oauth2.jwt.Jwt;
-import org.springframework.security.oauth2.jwt.NimbusReactiveJwtDecoder;
-import org.springframework.security.oauth2.jwt.ReactiveJwtDecoder;
-import org.springframework.security.oauth2.server.resource.authentication.JwtAuthenticationToken;
-import reactor.core.publisher.Mono;
-import java.time.Duration;
-import java.time.Instant;
-import com.nimbusds.jose.jwk.source.ImmutableSecret;
 import org.springframework.security.oauth2.jwt.JwtClaimsSet;
 import org.springframework.security.oauth2.jwt.JwtEncoder;
 import org.springframework.security.oauth2.jwt.JwtEncoderParameters;
-import org.springframework.security.oauth2.jwt.JwsHeader;
 import org.springframework.security.oauth2.jwt.NimbusJwtEncoder;
+import org.springframework.security.oauth2.jwt.NimbusReactiveJwtDecoder;
+import org.springframework.security.oauth2.jwt.ReactiveJwtDecoder;
+import org.springframework.security.oauth2.server.resource.InvalidBearerTokenException;
+import org.springframework.security.oauth2.server.resource.authentication.JwtAuthenticationToken;
+import reactor.core.publisher.Mono;
 
 public final class JwtSupport {
+
+    public static final String DEFAULT_ISSUER = "poster-user-service";
 
     private JwtSupport() {
         throw new AssertionError("Suppress default constructor for noninstantiability");
     }
 
-    public static ReactiveJwtDecoder decoder(String secret) {
-        SecretKey key = secretKey(secret);
-        return NimbusReactiveJwtDecoder.withSecretKey(key)
-                .macAlgorithm(MacAlgorithm.HS256)
+    public static RSAKey generateRsaKey(String keyId) {
+        try {
+            KeyPairGenerator keyPairGenerator = KeyPairGenerator.getInstance("RSA");
+            keyPairGenerator.initialize(2048);
+            KeyPair keyPair = keyPairGenerator.generateKeyPair();
+            RSAPublicKey publicKey = (RSAPublicKey) keyPair.getPublic();
+            RSAPrivateKey privateKey = (RSAPrivateKey) keyPair.getPrivate();
+            String resolvedKeyId = (keyId == null || keyId.isBlank()) ? UUID.randomUUID().toString() : keyId;
+            return new RSAKey.Builder(publicKey)
+                    .privateKey(privateKey)
+                    .keyUse(KeyUse.SIGNATURE)
+                    .algorithm(JWSAlgorithm.RS256)
+                    .keyID(resolvedKeyId)
+                    .build();
+        } catch (NoSuchAlgorithmException ex) {
+            throw new IllegalStateException("Алгоритм RSA недоступен", ex);
+        }
+    }
+
+    public static RSAKey loadOrGenerateRsaKey(String publicKeyPem, String privateKeyPem, String keyId) {
+        boolean hasPublic = publicKeyPem != null && !publicKeyPem.isBlank();
+        boolean hasPrivate = privateKeyPem != null && !privateKeyPem.isBlank();
+        if (hasPublic && hasPrivate) {
+            String resolvedKeyId = (keyId == null || keyId.isBlank()) ? "poster-rsa-key" : keyId;
+            return new RSAKey.Builder(parsePublicKey(publicKeyPem))
+                    .privateKey(parsePrivateKey(privateKeyPem))
+                    .keyUse(KeyUse.SIGNATURE)
+                    .algorithm(JWSAlgorithm.RS256)
+                    .keyID(resolvedKeyId)
+                    .build();
+        }
+        if (hasPublic || hasPrivate) {
+            throw new IllegalArgumentException(
+                    "Необходимо задать оба RSA-ключа (public-key и private-key) или оставить оба пустыми"
+            );
+        }
+        return generateRsaKey(keyId);
+    }
+
+    public static RSAPublicKey parsePublicKey(String pemOrBase64) {
+        try {
+            byte[] decoded = decodeKeyBytes(pemOrBase64, "PUBLIC KEY");
+            return (RSAPublicKey) KeyFactory.getInstance("RSA").generatePublic(new X509EncodedKeySpec(decoded));
+        } catch (NoSuchAlgorithmException | InvalidKeySpecException | IllegalArgumentException ex) {
+            throw new IllegalArgumentException("Некорректный RSA public key", ex);
+        }
+    }
+
+    public static RSAPrivateKey parsePrivateKey(String pemOrBase64) {
+        try {
+            byte[] decoded = decodeKeyBytes(pemOrBase64, "PRIVATE KEY");
+            return (RSAPrivateKey) KeyFactory.getInstance("RSA").generatePrivate(new PKCS8EncodedKeySpec(decoded));
+        } catch (NoSuchAlgorithmException | InvalidKeySpecException | IllegalArgumentException ex) {
+            throw new IllegalArgumentException("Некорректный RSA private key", ex);
+        }
+    }
+
+    public static String encodePublicKeyPem(RSAKey rsaKey) {
+        try {
+            return encodePublicKeyPem(rsaKey.toRSAPublicKey());
+        } catch (JOSEException ex) {
+            throw new IllegalStateException("Не удалось извлечь RSA public key", ex);
+        }
+    }
+
+    public static String encodePublicKeyPem(RSAPublicKey publicKey) {
+        String encoded = Base64.getEncoder().encodeToString(publicKey.getEncoded());
+        return "-----BEGIN PUBLIC KEY-----\n" + encoded + "\n-----END PUBLIC KEY-----";
+    }
+
+    public static ReactiveJwtDecoder decoder(RSAPublicKey publicKey) {
+        return NimbusReactiveJwtDecoder.withPublicKey(publicKey)
+                .signatureAlgorithm(SignatureAlgorithm.RS256)
                 .build();
     }
 
-    public static SecretKey secretKey(String secret) {
-        if (secret == null || secret.getBytes(StandardCharsets.UTF_8).length < 32) {
-            throw new IllegalArgumentException("JWT_SECRET должен содержать не менее 32 байт");
+    public static ReactiveJwtDecoder decoderFromJwkSetUri(String jwkSetUri) {
+        if (jwkSetUri == null || jwkSetUri.isBlank()) {
+            throw new IllegalArgumentException("security.jwt.jwk-set-uri не должен быть пустым");
         }
-        return new SecretKeySpec(secret.getBytes(StandardCharsets.UTF_8), "HmacSHA256");
+        return NimbusReactiveJwtDecoder.withJwkSetUri(jwkSetUri)
+                .jwsAlgorithm(SignatureAlgorithm.RS256)
+                .build();
+    }
+
+    public static ReactiveJwtDecoder resourceServerDecoder(String jwkSetUri, String publicKeyPem) {
+        if (jwkSetUri != null && !jwkSetUri.isBlank()) {
+            return decoderFromJwkSetUri(jwkSetUri);
+        }
+        if (publicKeyPem != null && !publicKeyPem.isBlank()) {
+            return decoder(parsePublicKey(publicKeyPem));
+        }
+        throw new IllegalStateException("Не задан ни security.jwt.jwk-set-uri, ни security.jwt.public-key");
     }
 
     public static Converter<Jwt, Mono<AbstractAuthenticationToken>> authenticationConverter() {
         return jwt -> {
-            Role role = Role.valueOf(jwt.getClaimAsString("role"));
-            var authorities = List.of(new SimpleGrantedAuthority("ROLE_" + role.name()));
-            return Mono.just(new JwtAuthenticationToken(jwt, authorities, jwt.getSubject()));
+            try {
+                AuthenticatedUser user = authenticatedUser(jwt);
+                var authorities = List.of(new SimpleGrantedAuthority("ROLE_" + user.role().name()));
+                return Mono.just(new JwtAuthenticationToken(jwt, authorities, user.userName()));
+            } catch (InvalidBearerTokenException ex) {
+                return Mono.error(ex);
+            }
         };
     }
 
     public static AuthenticatedUser authenticatedUser(Jwt jwt) {
+        if (jwt == null) {
+            throw new InvalidBearerTokenException("Отсутствует JWT-токен");
+        }
+        String subject = jwt.getSubject();
+        if (subject == null || subject.isBlank()) {
+            throw new InvalidBearerTokenException("В JWT отсутствует subject");
+        }
         Number rawId = jwt.getClaim("userId");
-        Long userId = rawId == null ? null : rawId.longValue();
-        return new AuthenticatedUser(
-                userId,
-                jwt.getSubject(),
-                Role.valueOf(jwt.getClaimAsString("role"))
-        );
+        if (rawId == null || rawId.longValue() <= 0) {
+            throw new InvalidBearerTokenException("В JWT отсутствует корректный userId");
+        }
+        String rawRole = jwt.getClaimAsString("role");
+        if (rawRole == null || rawRole.isBlank()) {
+            throw new InvalidBearerTokenException("В JWT отсутствует role");
+        }
+        Role role;
+        try {
+            role = Role.valueOf(rawRole);
+        } catch (IllegalArgumentException ex) {
+            throw new InvalidBearerTokenException("Неизвестная роль в JWT: " + rawRole, ex);
+        }
+        return new AuthenticatedUser(rawId.longValue(), subject, role);
     }
 
     public static String encode(
-            String secret,
+            RSAKey rsaKey,
             AuthenticatedUser user,
             Duration lifetime
     ) {
         Instant now = Instant.now();
         JwtClaimsSet claims = JwtClaimsSet.builder()
-                .issuer("poster-user-service")
+                .issuer(DEFAULT_ISSUER)
                 .issuedAt(now)
                 .expiresAt(now.plus(lifetime))
                 .subject(user.userName())
                 .claim("userId", user.id())
                 .claim("role", user.role().name())
                 .build();
-        JwsHeader header = JwsHeader.with(MacAlgorithm.HS256).build();
-        JwtEncoder encoder = new NimbusJwtEncoder(new ImmutableSecret<>(secretKey(secret)));
+        JwsHeader header = JwsHeader.with(SignatureAlgorithm.RS256)
+                .keyId(rsaKey.getKeyID())
+                .build();
+        JwtEncoder encoder = new NimbusJwtEncoder(new ImmutableJWKSet<>(new JWKSet(rsaKey)));
         return encoder.encode(JwtEncoderParameters.from(header, claims)).getTokenValue();
+    }
+
+    private static byte[] decodeKeyBytes(String pemOrBase64, String label) {
+        String normalized = pemOrBase64
+                .replace("-----BEGIN " + label + "-----", "")
+                .replace("-----END " + label + "-----", "")
+                .replaceAll("\\s+", "");
+        return Base64.getDecoder().decode(normalized);
     }
 }

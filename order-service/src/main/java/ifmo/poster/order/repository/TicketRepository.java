@@ -41,6 +41,8 @@ public interface TicketRepository extends JpaRepository<Ticket, Long> {
 
     Page<Ticket> findByEventId(Long eventId, Pageable pageable);
 
+    Page<Ticket> findByStatus(TicketStatus status, Pageable pageable);
+
     Page<Ticket> findByEventIdAndStatus(Long eventId, TicketStatus status, Pageable pageable);
 
     @Query("""
@@ -91,7 +93,7 @@ public interface TicketRepository extends JpaRepository<Ticket, Long> {
             @Param("status") TicketStatus status,
             Pageable pageable
     );
-    
+
     long countByTicketTypeId(Long ticketTypeId);
     
     /**

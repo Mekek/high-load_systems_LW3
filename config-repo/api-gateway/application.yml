@@ -19,6 +19,11 @@ spring:
               predicates:
                 - Path=/api/auth/**,/api/users/**,/api/notifications/**
 
+            - id: user-service-jwks
+              uri: lb://user-service
+              predicates:
+                - Path=/.well-known/jwks.json
+
             - id: event-service
               uri: lb://event-service
               predicates:
@@ -54,10 +59,12 @@ spring:
             add-to-simple-url-handler-mapping: true
             cors-configurations:
               '[/**]':
-                allowedOriginPatterns: "*"
+                allowedOrigins: ${CORS_ALLOWED_ORIGINS:http://localhost:8080,http://127.0.0.1:8080,http://localhost:3000}
                 allowedMethods: GET,POST,PUT,DELETE,PATCH,OPTIONS
-                allowedHeaders: "*"
+                allowedHeaders: Authorization,Content-Type,X-Request-Id,Accept,Origin
                 exposedHeaders: X-Total-Count,X-Request-Id
+                allowCredentials: true
+                maxAge: 3600
 
 springdoc:
   api-docs:

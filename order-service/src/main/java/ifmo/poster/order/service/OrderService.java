@@ -95,15 +95,18 @@ public class OrderService {
     }
 
     public Mono<OrderResponse> cancel(Long id) {
-        return blocking(() -> persistenceService.reservationIds(id))
-                .flatMap(reservationIds -> Flux.fromIterable(reservationIds)
-                        .concatMap(reservationId -> eventClientService.cancelReservation(reservationId)
-                                .onErrorResume(error -> {
-                                    log.warn("Не удалось отменить резерв {}: {}", reservationId, error.toString());
-                                    return Mono.empty();
-                                })
-                        )
-                        .then(blocking(() -> persistenceService.markCancelled(id))));
+        return blocking(() -> persistenceService.reservationIdsForCancellation(id))
+                .flatMapMany(Flux::fromIterable)
+                .concatMap(reservationId -> eventClientService.cancelReservation(reservationId)
+                        .onErrorResume(error -> {
+                            log.warn(
+                                    "Отмена резерва {} не удалась: {}",
+                                    reservationId,
+                                    error.toString()
+                            );
+                            return Mono.empty();
+                        }))
+                .then(blocking(() -> persistenceService.markCancelled(id)));
     }
 
     private Mono<List<TicketReservationDto>> reserveAll(List<CreateOrderItemRequest> items) {
