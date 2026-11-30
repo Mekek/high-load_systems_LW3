@@ -13,6 +13,7 @@ import lombok.RequiredArgsConstructor;
 import org.springframework.data.domain.Page;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.server.reactive.ServerHttpResponse;
+import org.springframework.security.access.prepost.PostAuthorize;
 import org.springframework.security.access.prepost.PreAuthorize;
 import org.springframework.security.core.annotation.AuthenticationPrincipal;
 import org.springframework.security.oauth2.jwt.Jwt;
@@ -37,7 +38,7 @@ public class OrderController {
 
     @PostMapping
     @ResponseStatus(HttpStatus.CREATED)
-    @PreAuthorize("hasAnyRole('USER', 'SUPERVISOR')")
+    @PreAuthorize("hasAnyRole('USER', 'SUPERVISOR') and @accessGuard.isSupervisorOrOwns(#request.userId(), authentication)")
     public Mono<OrderResponse> create(
             @Valid @RequestBody CreateOrderRequest request,
             @AuthenticationPrincipal Jwt jwt
@@ -63,6 +64,7 @@ public class OrderController {
     }
 
     @GetMapping("/{id}")
+    @PostAuthorize("@accessGuard.isSupervisorOrOwns(returnObject.userId(), authentication)")
     public Mono<OrderResponse> getById(
             @PathVariable Long id,
             @AuthenticationPrincipal Jwt jwt

@@ -7,9 +7,11 @@ import com.nimbusds.jose.jwk.KeyUse;
 import com.nimbusds.jose.jwk.RSAKey;
 import com.nimbusds.jose.jwk.source.ImmutableJWKSet;
 import ifmo.poster.contracts.enums.Role;
+import java.nio.charset.StandardCharsets;
 import java.security.KeyFactory;
 import java.security.KeyPair;
 import java.security.KeyPairGenerator;
+import java.security.MessageDigest;
 import java.security.NoSuchAlgorithmException;
 import java.security.interfaces.RSAPrivateKey;
 import java.security.interfaces.RSAPublicKey;
@@ -23,6 +25,8 @@ import java.util.List;
 import java.util.UUID;
 import org.springframework.core.convert.converter.Converter;
 import org.springframework.security.authentication.AbstractAuthenticationToken;
+import org.springframework.security.authorization.AuthorizationDecision;
+import org.springframework.security.authorization.ReactiveAuthorizationManager;
 import org.springframework.security.core.authority.SimpleGrantedAuthority;
 import org.springframework.security.oauth2.jose.jws.SignatureAlgorithm;
 import org.springframework.security.oauth2.jwt.JwsHeader;
@@ -35,11 +39,16 @@ import org.springframework.security.oauth2.jwt.NimbusReactiveJwtDecoder;
 import org.springframework.security.oauth2.jwt.ReactiveJwtDecoder;
 import org.springframework.security.oauth2.server.resource.InvalidBearerTokenException;
 import org.springframework.security.oauth2.server.resource.authentication.JwtAuthenticationToken;
+import org.springframework.security.web.server.authorization.AuthorizationContext;
 import reactor.core.publisher.Mono;
 
 public final class JwtSupport {
 
     public static final String DEFAULT_ISSUER = "poster-user-service";
+    public static final String TOKEN_TYPE_CLAIM = "type";
+    public static final String TOKEN_TYPE_ACCESS = "access";
+    public static final String TOKEN_TYPE_REFRESH = "refresh";
+    public static final String INTERNAL_TOKEN_HEADER = "X-Internal-Token";
 
     private JwtSupport() {
         throw new AssertionError("Suppress default constructor for noninstantiability");
@@ -140,6 +149,19 @@ public final class JwtSupport {
         throw new IllegalStateException("Не задан ни security.jwt.jwk-set-uri, ни security.jwt.public-key");
     }
 
+    public static ReactiveAuthorizationManager<AuthorizationContext> internalServiceAccess(String expectedToken) {
+        if (expectedToken == null || expectedToken.isBlank()) {
+            throw new IllegalStateException("security.internal.token не должен быть пустым");
+        }
+        byte[] expected = expectedToken.getBytes(StandardCharsets.UTF_8);
+        return (authentication, context) -> {
+            String actualHeader = context.getExchange().getRequest().getHeaders().getFirst(INTERNAL_TOKEN_HEADER);
+            boolean allowed = actualHeader != null
+                    && MessageDigest.isEqual(expected, actualHeader.getBytes(StandardCharsets.UTF_8));
+            return Mono.just(new AuthorizationDecision(allowed));
+        };
+    }
+
     public static Converter<Jwt, Mono<AbstractAuthenticationToken>> authenticationConverter() {
         return jwt -> {
             try {
@@ -156,6 +178,25 @@ public final class JwtSupport {
         if (jwt == null) {
             throw new InvalidBearerTokenException("Отсутствует JWT-токен");
         }
+        String tokenType = jwt.getClaimAsString(TOKEN_TYPE_CLAIM);
+        if (!TOKEN_TYPE_ACCESS.equals(tokenType)) {
+            throw new InvalidBearerTokenException("Требуется access-токен");
+        }
+        return extractUser(jwt);
+    }
+
+    public static AuthenticatedUser authenticatedRefreshUser(Jwt jwt) {
+        if (jwt == null) {
+            throw new InvalidBearerTokenException("Отсутствует JWT-токен");
+        }
+        String tokenType = jwt.getClaimAsString(TOKEN_TYPE_CLAIM);
+        if (!TOKEN_TYPE_REFRESH.equals(tokenType)) {
+            throw new InvalidBearerTokenException("Требуется refresh-токен");
+        }
+        return extractUser(jwt);
+    }
+
+    private static AuthenticatedUser extractUser(Jwt jwt) {
         String subject = jwt.getSubject();
         if (subject == null || subject.isBlank()) {
             throw new InvalidBearerTokenException("В JWT отсутствует subject");
@@ -182,14 +223,33 @@ public final class JwtSupport {
             AuthenticatedUser user,
             Duration lifetime
     ) {
+        return encodeToken(rsaKey, user, lifetime, TOKEN_TYPE_ACCESS);
+    }
+
+    public static String encodeRefresh(
+            RSAKey rsaKey,
+            AuthenticatedUser user,
+            Duration lifetime
+    ) {
+        return encodeToken(rsaKey, user, lifetime, TOKEN_TYPE_REFRESH);
+    }
+
+    private static String encodeToken(
+            RSAKey rsaKey,
+            AuthenticatedUser user,
+            Duration lifetime,
+            String tokenType
+    ) {
         Instant now = Instant.now();
         JwtClaimsSet claims = JwtClaimsSet.builder()
                 .issuer(DEFAULT_ISSUER)
                 .issuedAt(now)
                 .expiresAt(now.plus(lifetime))
+                .id(UUID.randomUUID().toString())
                 .subject(user.userName())
                 .claim("userId", user.id())
                 .claim("role", user.role().name())
+                .claim(TOKEN_TYPE_CLAIM, tokenType)
                 .build();
         JwsHeader header = JwsHeader.with(SignatureAlgorithm.RS256)
                 .keyId(rsaKey.getKeyID())

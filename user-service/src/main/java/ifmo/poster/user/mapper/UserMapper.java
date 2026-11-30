@@ -18,6 +18,8 @@ public final class UserMapper {
         user.setEmail(normalizeEmail(request.email()));
         user.setPasswordHash(passwordHash);
         user.setRole(request.role());
+        user.setEnabled(true);
+        user.setLocked(false);
         return user;
     }
 
@@ -28,11 +30,25 @@ public final class UserMapper {
     }
 
     public static UserResponse toResponse(User user) {
-        return new UserResponse(user.getId(), user.getUserName(), user.getEmail(), user.getRole());
+        return new UserResponse(
+                user.getId(),
+                user.getUserName(),
+                user.getEmail(),
+                user.getRole(),
+                user.isEnabled(),
+                user.isLocked()
+        );
     }
 
     public static UserDto toContract(User user) {
-        return new UserDto(user.getId(), user.getUserName(), user.getEmail(), user.getRole());
+        return new UserDto(
+                user.getId(),
+                user.getUserName(),
+                user.getEmail(),
+                user.getRole(),
+                user.isEnabled(),
+                user.isLocked()
+        );
     }
 
     private static String normalizeEmail(String email) {

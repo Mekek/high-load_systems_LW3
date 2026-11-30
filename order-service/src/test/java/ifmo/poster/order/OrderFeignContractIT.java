@@ -105,7 +105,9 @@ class OrderFeignContractIT {
                   "id": 1,
                   "userName": "buyer01",
                   "email": "buyer@example.com",
-                  "role": "USER"
+                  "role": "USER",
+                  "enabled": true,
+                  "locked": false
                 }
                 """));
         eventService.enqueue(jsonResponse(200, """
@@ -154,15 +156,18 @@ class OrderFeignContractIT {
         assertThat(userRequest).isNotNull();
         assertThat(userRequest.getMethod()).isEqualTo("GET");
         assertThat(userRequest.getPath()).isEqualTo("/internal/users/1");
+        assertThat(userRequest.getHeader(JwtSupport.INTERNAL_TOKEN_HEADER)).isEqualTo("test-internal-token");
 
         RecordedRequest eventGet = eventService.takeRequest(5, TimeUnit.SECONDS);
         assertThat(eventGet).isNotNull();
         assertThat(eventGet.getPath()).isEqualTo("/internal/events/10");
+        assertThat(eventGet.getHeader(JwtSupport.INTERNAL_TOKEN_HEADER)).isEqualTo("test-internal-token");
 
         RecordedRequest reserve = eventService.takeRequest(5, TimeUnit.SECONDS);
         assertThat(reserve).isNotNull();
         assertThat(reserve.getMethod()).isEqualTo("POST");
         assertThat(reserve.getPath()).isEqualTo("/internal/events/reservations");
+        assertThat(reserve.getHeader(JwtSupport.INTERNAL_TOKEN_HEADER)).isEqualTo("test-internal-token");
         assertThat(reserve.getBody().readUtf8()).contains("\"eventId\":10").contains("\"quantity\":2");
 
         webTestClient.put()
@@ -178,6 +183,7 @@ class OrderFeignContractIT {
         assertThat(cancel).isNotNull();
         assertThat(cancel.getMethod()).isEqualTo("DELETE");
         assertThat(cancel.getPath()).isEqualTo("/internal/events/reservations/" + reservationId);
+        assertThat(cancel.getHeader(JwtSupport.INTERNAL_TOKEN_HEADER)).isEqualTo("test-internal-token");
     }
 
     private static MockResponse jsonResponse(int code, String body) {

@@ -5,6 +5,7 @@ import ifmo.poster.contracts.event.ReserveTicketsRequest;
 import ifmo.poster.contracts.event.TicketReservationDto;
 import ifmo.poster.event.service.EventService;
 import ifmo.poster.event.service.ReservationService;
+import io.swagger.v3.oas.annotations.Hidden;
 import lombok.RequiredArgsConstructor;
 import org.springframework.http.HttpStatus;
 import org.springframework.web.bind.annotation.DeleteMapping;
@@ -17,6 +18,7 @@ import org.springframework.web.bind.annotation.ResponseStatus;
 import org.springframework.web.bind.annotation.RestController;
 import reactor.core.publisher.Mono;
 
+@Hidden
 @RestController
 @RequestMapping("/internal/events")
 @RequiredArgsConstructor

@@ -6,6 +6,8 @@ public record UserResponse(
         Long id,
         String userName,
         String email,
-        Role role
+        Role role,
+        boolean enabled,
+        boolean locked
 ) {
 }

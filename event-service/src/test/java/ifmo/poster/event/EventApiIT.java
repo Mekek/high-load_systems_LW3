@@ -160,6 +160,18 @@ class EventApiIT {
                         "quantity", 2
                 ))
                 .exchange()
+                .expectStatus().isForbidden();
+
+        webTestClient.post()
+                .uri("/internal/events/reservations")
+                .header(JwtSupport.INTERNAL_TOKEN_HEADER, "test-internal-token")
+                .contentType(MediaType.APPLICATION_JSON)
+                .bodyValue(Map.of(
+                        "eventId", eventId,
+                        "ticketTypeId", ticketTypeId,
+                        "quantity", 2
+                ))
+                .exchange()
                 .expectStatus().isCreated();
 
         String availableCount = webTestClient.get()
@@ -191,6 +203,7 @@ class EventApiIT {
         @SuppressWarnings("unchecked")
         Map<String, Object> reservation = webTestClient.post()
                 .uri("/internal/events/reservations")
+                .header(JwtSupport.INTERNAL_TOKEN_HEADER, "test-internal-token")
                 .contentType(MediaType.APPLICATION_JSON)
                 .bodyValue(Map.of(
                         "eventId", eventId,
@@ -210,6 +223,7 @@ class EventApiIT {
 
         webTestClient.get()
                 .uri("/internal/events/{id}", eventId)
+                .header(JwtSupport.INTERNAL_TOKEN_HEADER, "test-internal-token")
                 .exchange()
                 .expectStatus().isOk()
                 .expectBody()
@@ -217,6 +231,7 @@ class EventApiIT {
 
         webTestClient.delete()
                 .uri("/internal/events/reservations/{reservationId}", reservationId)
+                .header(JwtSupport.INTERNAL_TOKEN_HEADER, "test-internal-token")
                 .exchange()
                 .expectStatus().isNoContent();
     }
@@ -248,6 +263,11 @@ class EventApiIT {
                 .expectStatus().isOk()
                 .expectBody()
                 .jsonPath("$.userId").isEqualTo(42);
+
+        clientWithRole(999L, "other_user", Role.USER).get()
+                .uri("/api/registrations/{id}", registrationId)
+                .exchange()
+                .expectStatus().isForbidden();
 
         webTestClient.get()
                 .uri(uriBuilder -> uriBuilder
@@ -489,6 +509,19 @@ class EventApiIT {
                 .defaultHeaders(headers -> headers.remove(HttpHeaders.AUTHORIZATION))
                 .build();
         anonymous.get()
+                .uri("/api/events")
+                .exchange()
+                .expectStatus().isUnauthorized();
+
+        String refreshToken = JwtSupport.encodeRefresh(
+                TEST_RSA_KEY,
+                new AuthenticatedUser(50L, "ordinary_user", Role.USER),
+                Duration.ofHours(1)
+        );
+        webTestClient.mutate()
+                .defaultHeaders(headers -> headers.setBearerAuth(refreshToken))
+                .build()
+                .get()
                 .uri("/api/events")
                 .exchange()
                 .expectStatus().isUnauthorized();

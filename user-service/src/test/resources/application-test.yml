@@ -27,5 +27,8 @@ openapi:
   server-url: http://localhost:8080
 
 security:
+  internal:
+    token: test-internal-token
   jwt:
     expiration-seconds: 3600
+    refresh-expiration-seconds: 604800

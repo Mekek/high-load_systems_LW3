@@ -5,6 +5,7 @@ import com.nimbusds.jose.jwk.RSAKey;
 import com.nimbusds.jose.jwk.source.ImmutableJWKSet;
 import com.nimbusds.jose.jwk.source.JWKSource;
 import com.nimbusds.jose.proc.SecurityContext;
+import ifmo.poster.security.AccessGuard;
 import ifmo.poster.security.JwtSupport;
 import ifmo.poster.security.SecurityErrorHandlers;
 import java.security.interfaces.RSAPublicKey;
@@ -33,20 +34,25 @@ import org.springframework.security.web.server.context.NoOpServerSecurityContext
 public class SecurityConfig {
 
     @Bean
-    SecurityWebFilterChain securityWebFilterChain(ServerHttpSecurity http) {
+    SecurityWebFilterChain securityWebFilterChain(
+            ServerHttpSecurity http,
+            @Value("${security.internal.token}") String internalToken
+    ) {
         return http
                 .csrf(ServerHttpSecurity.CsrfSpec::disable)
                 .httpBasic(ServerHttpSecurity.HttpBasicSpec::disable)
                 .formLogin(ServerHttpSecurity.FormLoginSpec::disable)
                 .securityContextRepository(NoOpServerSecurityContextRepository.getInstance())
                 .authorizeExchange(exchange -> exchange
-                        .pathMatchers(HttpMethod.POST, "/api/auth/login").permitAll()
+                        .pathMatchers(HttpMethod.POST, "/api/auth/login", "/api/auth/refresh").permitAll()
                         .pathMatchers(HttpMethod.GET, "/.well-known/jwks.json").permitAll()
-                        .pathMatchers("/internal/**", "/actuator/health",
-                                "/v3/api-docs/**", "/swagger-ui/**", "/webjars/**").permitAll()
+                        .pathMatchers("/actuator/health", "/v3/api-docs/**", "/swagger-ui/**", "/webjars/**")
+                        .permitAll()
+                        .pathMatchers("/internal/**").access(JwtSupport.internalServiceAccess(internalToken))
                         .pathMatchers(HttpMethod.GET, "/api/users/me").authenticated()
                         .pathMatchers(HttpMethod.PUT, "/api/users/me/password").authenticated()
                         .pathMatchers(HttpMethod.POST, "/api/users", "/api/users/bulk").hasRole("SUPERVISOR")
+                        .pathMatchers(HttpMethod.PUT, "/api/users/*/status").hasRole("SUPERVISOR")
                         .pathMatchers(HttpMethod.DELETE, "/api/users/**").hasRole("SUPERVISOR")
                         .pathMatchers(HttpMethod.GET, "/api/users").hasRole("SUPERVISOR")
                         .pathMatchers(HttpMethod.GET, "/api/users/*").authenticated()
@@ -62,6 +68,11 @@ public class SecurityConfig {
                 .oauth2ResourceServer(resourceServer -> resourceServer
                         .jwt(jwt -> jwt.jwtAuthenticationConverter(JwtSupport.authenticationConverter())))
                 .build();
+    }
+
+    @Bean("accessGuard")
+    AccessGuard accessGuard() {
+        return new AccessGuard();
     }
 
     @Bean

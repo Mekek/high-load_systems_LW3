@@ -286,6 +286,19 @@ class OrderApiIT {
                 .exchange()
                 .expectStatus().isUnauthorized();
 
+        String refreshToken = JwtSupport.encodeRefresh(
+                TEST_RSA_KEY,
+                new AuthenticatedUser(1L, "buyer01", Role.USER),
+                Duration.ofHours(1)
+        );
+        webTestClient.mutate()
+                .defaultHeaders(headers -> headers.setBearerAuth(refreshToken))
+                .build()
+                .get()
+                .uri("/api/orders")
+                .exchange()
+                .expectStatus().isUnauthorized();
+
         WebTestClient adminClient = clientWithRole(2L, "catalog_admin", Role.ADMIN);
         adminClient.post()
                 .uri("/api/orders")
@@ -314,6 +327,11 @@ class OrderApiIT {
 
         assertThat(created).isNotNull();
         Long orderId = ((Number) created.get("id")).longValue();
+
+        clientWithRole(999L, "other_buyer", Role.USER).get()
+                .uri("/api/orders/{id}", orderId)
+                .exchange()
+                .expectStatus().isForbidden();
 
         userClientToken.put()
                 .uri("/api/orders/{id}/status", orderId)

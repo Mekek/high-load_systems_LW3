@@ -50,7 +50,7 @@ databaseChangeLog:
                   value: kanye_west_manager
               - column:
                   name: email
-                  value: kkk1488@gmail.com
+                  value: kanye@gmail.com
               - column:
                   name: role
                   value: ADMIN

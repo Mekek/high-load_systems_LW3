@@ -4,6 +4,7 @@ import ifmo.poster.contracts.user.UserDto;
 import ifmo.poster.user.dto.ChangePasswordRequest;
 import ifmo.poster.user.dto.CreateUserRequest;
 import ifmo.poster.user.dto.UpdateUserRequest;
+import ifmo.poster.user.dto.UpdateUserStatusRequest;
 import ifmo.poster.user.dto.UserResponse;
 import ifmo.poster.user.entity.User;
 import ifmo.poster.contracts.exception.ConflictException;
@@ -62,10 +63,14 @@ public class UserService {
     }
 
     public Mono<Void> clearAllData() {
-        return Mono.<Void>fromRunnable(() -> transactionTemplate.executeWithoutResult(status ->
+        return Mono.<Void>fromRunnable(() -> transactionTemplate.executeWithoutResult(status -> {
                         entityManager.createNativeQuery(
-                                        "TRUNCATE TABLE notifications, users RESTART IDENTITY CASCADE")
-                                .executeUpdate()))
+                                        "TRUNCATE TABLE notifications RESTART IDENTITY CASCADE")
+                                .executeUpdate();
+                        entityManager.createNativeQuery(
+                                        "DELETE FROM users WHERE username <> 'admin'")
+                                .executeUpdate();
+                }))
                 .subscribeOn(Schedulers.boundedElastic());
     }
 
@@ -96,6 +101,16 @@ public class UserService {
                     }
                     assertUnique(request.userName(), request.email(), id);
                     UserMapper.updateEntity(user, request);
+                    return UserMapper.toResponse(userRepository.save(user));
+                }))
+                .subscribeOn(Schedulers.boundedElastic());
+    }
+
+    public Mono<UserResponse> updateStatus(Long id, UpdateUserStatusRequest request) {
+        return Mono.fromCallable(() -> transactionTemplate.execute(status -> {
+                    User user = requireUser(id);
+                    user.setEnabled(request.enabled());
+                    user.setLocked(request.locked());
                     return UserMapper.toResponse(userRepository.save(user));
                 }))
                 .subscribeOn(Schedulers.boundedElastic());

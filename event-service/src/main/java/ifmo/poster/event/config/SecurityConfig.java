@@ -1,5 +1,6 @@
 package ifmo.poster.event.config;
 
+import ifmo.poster.security.AccessGuard;
 import ifmo.poster.security.JwtSupport;
 import ifmo.poster.security.SecurityErrorHandlers;
 import org.springframework.beans.factory.annotation.Value;
@@ -19,15 +20,19 @@ import org.springframework.security.web.server.context.NoOpServerSecurityContext
 public class SecurityConfig {
 
     @Bean
-    SecurityWebFilterChain securityWebFilterChain(ServerHttpSecurity http) {
+    SecurityWebFilterChain securityWebFilterChain(
+            ServerHttpSecurity http,
+            @Value("${security.internal.token}") String internalToken
+    ) {
         return http
                 .csrf(ServerHttpSecurity.CsrfSpec::disable)
                 .httpBasic(ServerHttpSecurity.HttpBasicSpec::disable)
                 .formLogin(ServerHttpSecurity.FormLoginSpec::disable)
                 .securityContextRepository(NoOpServerSecurityContextRepository.getInstance())
                 .authorizeExchange(exchange -> exchange
-                        .pathMatchers("/internal/**", "/actuator/health", "/v3/api-docs/**",
-                                "/swagger-ui/**", "/webjars/**").permitAll()
+                        .pathMatchers("/actuator/health", "/v3/api-docs/**", "/swagger-ui/**", "/webjars/**")
+                        .permitAll()
+                        .pathMatchers("/internal/**").access(JwtSupport.internalServiceAccess(internalToken))
                         .pathMatchers(HttpMethod.DELETE, "/api/events/data").hasRole("SUPERVISOR")
                         .pathMatchers(HttpMethod.PUT, "/api/events/*/moderation").hasAnyRole("CENSOR", "SUPERVISOR")
                         .pathMatchers(HttpMethod.POST, "/api/events", "/api/events/bulk",
@@ -48,6 +53,11 @@ public class SecurityConfig {
                 .oauth2ResourceServer(resourceServer -> resourceServer
                         .jwt(jwt -> jwt.jwtAuthenticationConverter(JwtSupport.authenticationConverter())))
                 .build();
+    }
+
+    @Bean("accessGuard")
+    AccessGuard accessGuard() {
+        return new AccessGuard();
     }
 
     @Bean

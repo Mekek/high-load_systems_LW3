@@ -14,6 +14,7 @@ import org.springframework.data.domain.Page;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.server.reactive.ServerHttpResponse;
 import org.springframework.security.access.AccessDeniedException;
+import org.springframework.security.access.prepost.PostAuthorize;
 import org.springframework.security.access.prepost.PreAuthorize;
 import org.springframework.security.core.annotation.AuthenticationPrincipal;
 import org.springframework.security.oauth2.jwt.Jwt;
@@ -44,12 +45,9 @@ public class NotificationController {
     }
 
     @GetMapping("/{id}")
-    public Mono<NotificationResponse> getById(
-            @PathVariable Long id,
-            @AuthenticationPrincipal Jwt jwt
-    ) {
-        return notificationService.getById(id)
-                .map(body -> requireOwnerOrSupervisor(body, JwtSupport.authenticatedUser(jwt)));
+    @PostAuthorize("@accessGuard.isSupervisorOrOwns(returnObject.userId(), authentication)")
+    public Mono<NotificationResponse> getById(@PathVariable Long id) {
+        return notificationService.getById(id);
     }
 
     @GetMapping

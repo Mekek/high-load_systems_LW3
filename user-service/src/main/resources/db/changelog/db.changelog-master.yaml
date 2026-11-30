@@ -11,3 +11,5 @@ databaseChangeLog:
       file: db/changelog/005-add-authentication.yaml
   - include:
       file: db/changelog/006-rename-superuser-to-admin.yaml
+  - include:
+      file: db/changelog/007-add-user-status-flags.yaml

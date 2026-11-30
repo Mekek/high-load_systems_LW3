@@ -6,6 +6,7 @@ import ifmo.poster.user.dto.BulkCreateUsersRequest;
 import ifmo.poster.user.dto.ChangePasswordRequest;
 import ifmo.poster.user.dto.CreateUserRequest;
 import ifmo.poster.user.dto.UpdateUserRequest;
+import ifmo.poster.user.dto.UpdateUserStatusRequest;
 import ifmo.poster.user.dto.UserResponse;
 import ifmo.poster.user.service.UserService;
 import ifmo.poster.security.JwtSupport;
@@ -77,7 +78,7 @@ public class UserController {
     }
 
     @GetMapping("/{id}")
-    @PreAuthorize("hasRole('SUPERVISOR') or @userAccess.owns(#id, authentication)")
+    @PreAuthorize("@accessGuard.isSupervisorOrOwns(#id, authentication)")
     public Mono<UserResponse> getById(@PathVariable Long id) {
         return userService.getById(id);
     }
@@ -96,13 +97,22 @@ public class UserController {
     }
 
     @PutMapping("/{id}")
-    @PreAuthorize("hasRole('SUPERVISOR') or @userAccess.owns(#id, authentication)")
+    @PreAuthorize("@accessGuard.isSupervisorOrOwns(#id, authentication)")
     public Mono<UserResponse> update(
             @PathVariable Long id,
             @Valid @RequestBody UpdateUserRequest request,
             @AuthenticationPrincipal Jwt jwt
     ) {
         return userService.update(id, request, JwtSupport.authenticatedUser(jwt));
+    }
+
+    @PutMapping("/{id}/status")
+    @PreAuthorize("hasRole('SUPERVISOR')")
+    public Mono<UserResponse> updateStatus(
+            @PathVariable Long id,
+            @Valid @RequestBody UpdateUserStatusRequest request
+    ) {
+        return userService.updateStatus(id, request);
     }
 
     @DeleteMapping("/{id}")
