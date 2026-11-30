@@ -1,6 +1,7 @@
 package ifmo.poster.user.controller;
 
 import ifmo.poster.user.dto.LoginRequest;
+import ifmo.poster.user.dto.RefreshTokenRequest;
 import ifmo.poster.user.dto.TokenResponse;
 import ifmo.poster.user.service.AuthService;
 import io.swagger.v3.oas.annotations.security.SecurityRequirements;
@@ -26,5 +27,11 @@ public class AuthController {
     @PostMapping("/login")
     public Mono<ResponseEntity<TokenResponse>> login(@Valid @RequestBody LoginRequest request) {
         return authService.login(request).map(ResponseEntity::ok);
+    }
+
+    @SecurityRequirements
+    @PostMapping("/refresh")
+    public Mono<ResponseEntity<TokenResponse>> refresh(@Valid @RequestBody RefreshTokenRequest request) {
+        return authService.refresh(request).map(ResponseEntity::ok);
     }
 }

@@ -229,7 +229,8 @@ class UserApiIT {
     void loginReturnsJwtAndPasswordIsNeverReturned() {
         Long userId = createUser("login_user", "login@example.com");
 
-        webTestClient.post()
+        @SuppressWarnings("unchecked")
+        Map<String, Object> tokens = webTestClient.post()
                 .uri("/api/auth/login")
                 .contentType(MediaType.APPLICATION_JSON)
                 .bodyValue(Map.of(
@@ -238,11 +239,79 @@ class UserApiIT {
                 ))
                 .exchange()
                 .expectStatus().isOk()
+                .expectBody(Map.class)
+                .returnResult()
+                .getResponseBody();
+
+        assertThat(tokens).isNotNull();
+        assertThat(tokens.get("accessToken")).asString().isNotBlank();
+        assertThat(tokens.get("refreshToken")).asString().isNotBlank();
+        assertThat(tokens.get("tokenType")).isEqualTo("Bearer");
+        assertThat(tokens).doesNotContainKeys("password", "passwordHash");
+
+        String accessToken = (String) tokens.get("accessToken");
+        String refreshToken = (String) tokens.get("refreshToken");
+
+        // Refresh-токен нельзя использовать как Bearer access-токен
+        webTestClient.mutate()
+                .defaultHeaders(headers -> headers.setBearerAuth(refreshToken))
+                .build()
+                .get()
+                .uri("/api/users/me")
+                .exchange()
+                .expectStatus().isUnauthorized();
+
+        // Access-токен нельзя передать в /api/auth/refresh
+        webTestClient.mutate()
+                .defaultHeaders(headers -> headers.remove(HttpHeaders.AUTHORIZATION))
+                .build()
+                .post()
+                .uri("/api/auth/refresh")
+                .contentType(MediaType.APPLICATION_JSON)
+                .bodyValue(Map.of("refreshToken", accessToken))
+                .exchange()
+                .expectStatus().isUnauthorized();
+
+        // Корректный refreshToken возвращает новую пару, а обновлённая роль подтягивается из БД
+        webTestClient.put()
+                .uri("/api/users/{id}", userId)
+                .contentType(MediaType.APPLICATION_JSON)
+                .bodyValue(Map.of(
+                        "userName", "login_user",
+                        "email", "login@example.com",
+                        "role", Role.ADMIN.name()
+                ))
+                .exchange()
+                .expectStatus().isOk();
+
+        @SuppressWarnings("unchecked")
+        Map<String, Object> refreshed = webTestClient.mutate()
+                .defaultHeaders(headers -> headers.remove(HttpHeaders.AUTHORIZATION))
+                .build()
+                .post()
+                .uri("/api/auth/refresh")
+                .contentType(MediaType.APPLICATION_JSON)
+                .bodyValue(Map.of("refreshToken", refreshToken))
+                .exchange()
+                .expectStatus().isOk()
+                .expectBody(Map.class)
+                .returnResult()
+                .getResponseBody();
+
+        assertThat(refreshed).isNotNull();
+        String newAccessToken = (String) refreshed.get("accessToken");
+        assertThat(newAccessToken).isNotBlank().isNotEqualTo(accessToken);
+        assertThat(refreshed.get("refreshToken")).asString().isNotBlank();
+
+        webTestClient.mutate()
+                .defaultHeaders(headers -> headers.setBearerAuth(newAccessToken))
+                .build()
+                .get()
+                .uri("/api/users/me")
+                .exchange()
+                .expectStatus().isOk()
                 .expectBody()
-                .jsonPath("$.accessToken").isNotEmpty()
-                .jsonPath("$.tokenType").isEqualTo("Bearer")
-                .jsonPath("$.password").doesNotExist()
-                .jsonPath("$.passwordHash").doesNotExist();
+                .jsonPath("$.role").isEqualTo("ADMIN");
 
         webTestClient.get()
                 .uri("/api/users/{id}", userId)

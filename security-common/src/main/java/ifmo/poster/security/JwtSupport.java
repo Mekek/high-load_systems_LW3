@@ -40,6 +40,9 @@ import reactor.core.publisher.Mono;
 public final class JwtSupport {
 
     public static final String DEFAULT_ISSUER = "poster-user-service";
+    public static final String TOKEN_TYPE_CLAIM = "type";
+    public static final String TOKEN_TYPE_ACCESS = "access";
+    public static final String TOKEN_TYPE_REFRESH = "refresh";
 
     private JwtSupport() {
         throw new AssertionError("Suppress default constructor for noninstantiability");
@@ -156,6 +159,25 @@ public final class JwtSupport {
         if (jwt == null) {
             throw new InvalidBearerTokenException("Отсутствует JWT-токен");
         }
+        String tokenType = jwt.getClaimAsString(TOKEN_TYPE_CLAIM);
+        if (!TOKEN_TYPE_ACCESS.equals(tokenType)) {
+            throw new InvalidBearerTokenException("Требуется access-токен");
+        }
+        return extractUser(jwt);
+    }
+
+    public static AuthenticatedUser authenticatedRefreshUser(Jwt jwt) {
+        if (jwt == null) {
+            throw new InvalidBearerTokenException("Отсутствует JWT-токен");
+        }
+        String tokenType = jwt.getClaimAsString(TOKEN_TYPE_CLAIM);
+        if (!TOKEN_TYPE_REFRESH.equals(tokenType)) {
+            throw new InvalidBearerTokenException("Требуется refresh-токен");
+        }
+        return extractUser(jwt);
+    }
+
+    private static AuthenticatedUser extractUser(Jwt jwt) {
         String subject = jwt.getSubject();
         if (subject == null || subject.isBlank()) {
             throw new InvalidBearerTokenException("В JWT отсутствует subject");
@@ -182,14 +204,33 @@ public final class JwtSupport {
             AuthenticatedUser user,
             Duration lifetime
     ) {
+        return encodeToken(rsaKey, user, lifetime, TOKEN_TYPE_ACCESS);
+    }
+
+    public static String encodeRefresh(
+            RSAKey rsaKey,
+            AuthenticatedUser user,
+            Duration lifetime
+    ) {
+        return encodeToken(rsaKey, user, lifetime, TOKEN_TYPE_REFRESH);
+    }
+
+    private static String encodeToken(
+            RSAKey rsaKey,
+            AuthenticatedUser user,
+            Duration lifetime,
+            String tokenType
+    ) {
         Instant now = Instant.now();
         JwtClaimsSet claims = JwtClaimsSet.builder()
                 .issuer(DEFAULT_ISSUER)
                 .issuedAt(now)
                 .expiresAt(now.plus(lifetime))
+                .id(UUID.randomUUID().toString())
                 .subject(user.userName())
                 .claim("userId", user.id())
                 .claim("role", user.role().name())
+                .claim(TOKEN_TYPE_CLAIM, tokenType)
                 .build();
         JwsHeader header = JwsHeader.with(SignatureAlgorithm.RS256)
                 .keyId(rsaKey.getKeyID())

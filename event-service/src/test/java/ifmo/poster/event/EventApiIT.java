@@ -493,6 +493,19 @@ class EventApiIT {
                 .exchange()
                 .expectStatus().isUnauthorized();
 
+        String refreshToken = JwtSupport.encodeRefresh(
+                TEST_RSA_KEY,
+                new AuthenticatedUser(50L, "ordinary_user", Role.USER),
+                Duration.ofHours(1)
+        );
+        webTestClient.mutate()
+                .defaultHeaders(headers -> headers.setBearerAuth(refreshToken))
+                .build()
+                .get()
+                .uri("/api/events")
+                .exchange()
+                .expectStatus().isUnauthorized();
+
         WebTestClient userClient = clientWithRole(50L, "ordinary_user", Role.USER);
         userClient.get()
                 .uri("/api/events/{id}", activeEventId)

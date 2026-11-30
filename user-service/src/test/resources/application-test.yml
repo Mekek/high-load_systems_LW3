@@ -29,3 +29,4 @@ openapi:
 security:
   jwt:
     expiration-seconds: 3600
+    refresh-expiration-seconds: 604800
