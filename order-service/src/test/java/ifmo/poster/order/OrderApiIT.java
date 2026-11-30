@@ -5,6 +5,7 @@ import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.when;
 
+import com.nimbusds.jose.jwk.RSAKey;
 import ifmo.poster.contracts.enums.EventStatus;
 import ifmo.poster.contracts.enums.OrderStatus;
 import ifmo.poster.contracts.enums.Role;
@@ -32,6 +33,8 @@ import org.springframework.boot.testcontainers.service.connection.ServiceConnect
 import org.springframework.boot.webtestclient.autoconfigure.AutoConfigureWebTestClient;
 import org.springframework.http.MediaType;
 import org.springframework.test.context.ActiveProfiles;
+import org.springframework.test.context.DynamicPropertyRegistry;
+import org.springframework.test.context.DynamicPropertySource;
 import org.springframework.test.context.bean.override.mockito.MockitoBean;
 import org.springframework.test.web.reactive.server.WebTestClient;
 import ifmo.poster.contracts.support.PostgresTestImage;
@@ -46,13 +49,20 @@ import org.testcontainers.utility.DockerImageName;
 @Testcontainers
 class OrderApiIT {
 
-    private static final String TEST_SECRET = "test-poster-jwt-secret-with-at-least-32-bytes";
+    private static final RSAKey TEST_RSA_KEY = JwtSupport.generateRsaKey("order-test-key");
 
     @Container
     @ServiceConnection
     static final PostgreSQLContainer POSTGRES = new PostgreSQLContainer(
             DockerImageName.parse(PostgresTestImage.resolve())
     );
+
+    @DynamicPropertySource
+    static void registerJwtPublicKey(DynamicPropertyRegistry registry) {
+        registry.add("security.jwt.jwk-set-uri", () -> "");
+        registry.add("security.jwt.public-key",
+                () -> JwtSupport.encodePublicKeyPem(TEST_RSA_KEY));
+    }
 
     @Autowired
     WebTestClient webTestClient;
@@ -66,7 +76,7 @@ class OrderApiIT {
     @BeforeEach
     void stubDependencies() {
         String token = JwtSupport.encode(
-                TEST_SECRET,
+                TEST_RSA_KEY,
                 new AuthenticatedUser(1L, "test-supervisor", Role.SUPERVISOR),
                 Duration.ofHours(1)
         );
@@ -264,5 +274,93 @@ class OrderApiIT {
                 .bodyValue(Map.of("orders", List.of()))
                 .exchange()
                 .expectStatus().isBadRequest();
+    }
+
+    @Test
+    void enforcesRouteAndRoleAuthorizationAndTicketStatusFilter() {
+        webTestClient.mutate()
+                .defaultHeaders(headers -> headers.remove(HttpHeaders.AUTHORIZATION))
+                .build()
+                .get()
+                .uri("/api/orders")
+                .exchange()
+                .expectStatus().isUnauthorized();
+
+        WebTestClient adminClient = clientWithRole(2L, "catalog_admin", Role.ADMIN);
+        adminClient.post()
+                .uri("/api/orders")
+                .contentType(MediaType.APPLICATION_JSON)
+                .bodyValue(Map.of(
+                        "userId", 2,
+                        "items", List.of(Map.of("eventId", 10, "ticketTypeId", 1, "quantity", 1))
+                ))
+                .exchange()
+                .expectStatus().isForbidden();
+
+        WebTestClient userClientToken = clientWithRole(1L, "buyer01", Role.USER);
+        @SuppressWarnings("unchecked")
+        Map<String, Object> created = userClientToken.post()
+                .uri("/api/orders")
+                .contentType(MediaType.APPLICATION_JSON)
+                .bodyValue(Map.of(
+                        "userId", 1,
+                        "items", List.of(Map.of("eventId", 10, "ticketTypeId", 1, "quantity", 1))
+                ))
+                .exchange()
+                .expectStatus().isCreated()
+                .expectBody(Map.class)
+                .returnResult()
+                .getResponseBody();
+
+        assertThat(created).isNotNull();
+        Long orderId = ((Number) created.get("id")).longValue();
+
+        userClientToken.put()
+                .uri("/api/orders/{id}/status", orderId)
+                .contentType(MediaType.APPLICATION_JSON)
+                .bodyValue(Map.of("status", OrderStatus.CONFIRMED.name()))
+                .exchange()
+                .expectStatus().isForbidden();
+
+        webTestClient.put()
+                .uri("/api/orders/{id}/status", orderId)
+                .contentType(MediaType.APPLICATION_JSON)
+                .bodyValue(Map.of("status", OrderStatus.CONFIRMED.name()))
+                .exchange()
+                .expectStatus().isOk()
+                .expectBody()
+                .jsonPath("$.status").isEqualTo("CONFIRMED");
+
+        webTestClient.put()
+                .uri("/api/orders/{id}/status", orderId)
+                .contentType(MediaType.APPLICATION_JSON)
+                .bodyValue(Map.of("status", OrderStatus.CANCELLED.name()))
+                .exchange()
+                .expectStatus().isEqualTo(409);
+
+        org.mockito.Mockito.verify(eventClient, org.mockito.Mockito.never()).cancelReservation(any());
+
+        webTestClient.get()
+                .uri(uriBuilder -> uriBuilder
+                        .path("/api/tickets")
+                        .queryParam("status", "SOLD")
+                        .queryParam("page", 0)
+                        .queryParam("size", 10)
+                        .build())
+                .exchange()
+                .expectStatus().isOk()
+                .expectBody()
+                .jsonPath("$[0].status").isEqualTo("SOLD");
+    }
+
+    private WebTestClient clientWithRole(Long id, String userName, Role role) {
+        String token = JwtSupport.encode(
+                TEST_RSA_KEY,
+                new AuthenticatedUser(id, userName, role),
+                Duration.ofHours(1)
+        );
+        return webTestClient.mutate()
+                .defaultHeaders(headers -> headers.setBearerAuth(token))
+                .build();
     }
 }

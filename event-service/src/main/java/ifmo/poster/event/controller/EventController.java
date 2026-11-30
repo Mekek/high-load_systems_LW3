@@ -8,11 +8,14 @@ import ifmo.poster.event.dto.EventResponse;
 import ifmo.poster.event.dto.ModerateEventRequest;
 import ifmo.poster.event.dto.UpdateEventRequest;
 import ifmo.poster.event.service.EventService;
+import ifmo.poster.security.JwtSupport;
 import jakarta.validation.Valid;
 import java.util.List;
 import lombok.RequiredArgsConstructor;
 import org.springframework.http.HttpStatus;
 import org.springframework.security.access.prepost.PreAuthorize;
+import org.springframework.security.core.annotation.AuthenticationPrincipal;
+import org.springframework.security.oauth2.jwt.Jwt;
 import org.springframework.web.bind.annotation.DeleteMapping;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PathVariable;
@@ -54,8 +57,11 @@ public class EventController {
     }
 
     @GetMapping("/{id}")
-    public Mono<EventResponse> getById(@PathVariable Long id) {
-        return eventService.getById(id);
+    public Mono<EventResponse> getById(
+            @PathVariable Long id,
+            @AuthenticationPrincipal Jwt jwt
+    ) {
+        return eventService.getById(id, JwtSupport.authenticatedUser(jwt));
     }
 
     /**
@@ -65,9 +71,10 @@ public class EventController {
     public Mono<List<EventResponse>> findAll(
             @RequestParam(defaultValue = "0") Long afterId,
             @RequestParam(defaultValue = "" + Pagination.DEFAULT_PAGE_SIZE) int limit,
-            @RequestParam(required = false) EventStatus status
+            @RequestParam(required = false) EventStatus status,
+            @AuthenticationPrincipal Jwt jwt
     ) {
-        return eventService.findNextBatch(afterId, limit, status);
+        return eventService.findNextBatch(afterId, limit, status, JwtSupport.authenticatedUser(jwt));
     }
 
     @PutMapping("/{id}")

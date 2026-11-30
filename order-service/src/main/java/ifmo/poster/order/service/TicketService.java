@@ -57,6 +57,9 @@ public class TicketService {
         if (eventId != null) {
             return ticketRepository.findByEventId(eventId, pageable);
         }
+        if(status != null) {
+            return ticketRepository.findByStatus(status, pageable);
+        }
         return ticketRepository.findAll(pageable);
     }
 

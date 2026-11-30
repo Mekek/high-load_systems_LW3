@@ -1,20 +1,31 @@
 package ifmo.poster.user.config;
 
+import com.nimbusds.jose.jwk.JWKSet;
+import com.nimbusds.jose.jwk.RSAKey;
+import com.nimbusds.jose.jwk.source.ImmutableJWKSet;
+import com.nimbusds.jose.jwk.source.JWKSource;
+import com.nimbusds.jose.proc.SecurityContext;
 import ifmo.poster.security.JwtSupport;
 import ifmo.poster.security.SecurityErrorHandlers;
+import java.security.interfaces.RSAPublicKey;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
+import org.springframework.http.HttpMethod;
+import org.springframework.security.authentication.AuthenticationManager;
+import org.springframework.security.authentication.ProviderManager;
+import org.springframework.security.authentication.dao.DaoAuthenticationProvider;
 import org.springframework.security.config.annotation.method.configuration.EnableReactiveMethodSecurity;
 import org.springframework.security.config.annotation.web.reactive.EnableWebFluxSecurity;
 import org.springframework.security.config.web.server.ServerHttpSecurity;
+import org.springframework.security.core.userdetails.UserDetailsService;
 import org.springframework.security.crypto.bcrypt.BCryptPasswordEncoder;
 import org.springframework.security.crypto.password.PasswordEncoder;
-import org.springframework.security.oauth2.jwt.ReactiveJwtDecoder;
 import org.springframework.security.oauth2.jwt.JwtEncoder;
 import org.springframework.security.oauth2.jwt.NimbusJwtEncoder;
+import org.springframework.security.oauth2.jwt.ReactiveJwtDecoder;
 import org.springframework.security.web.server.SecurityWebFilterChain;
-import com.nimbusds.jose.jwk.source.ImmutableSecret;
+import org.springframework.security.web.server.context.NoOpServerSecurityContextRepository;
 
 @Configuration
 @EnableWebFluxSecurity
@@ -25,10 +36,25 @@ public class SecurityConfig {
     SecurityWebFilterChain securityWebFilterChain(ServerHttpSecurity http) {
         return http
                 .csrf(ServerHttpSecurity.CsrfSpec::disable)
+                .httpBasic(ServerHttpSecurity.HttpBasicSpec::disable)
+                .formLogin(ServerHttpSecurity.FormLoginSpec::disable)
+                .securityContextRepository(NoOpServerSecurityContextRepository.getInstance())
                 .authorizeExchange(exchange -> exchange
-                        .pathMatchers("/api/auth/**", "/internal/**", "/actuator/health",
-                                "/v3/api-docs/**", "/swagger-ui/**", "/webjars/**")
-                        .permitAll()
+                        .pathMatchers(HttpMethod.POST, "/api/auth/login").permitAll()
+                        .pathMatchers(HttpMethod.GET, "/.well-known/jwks.json").permitAll()
+                        .pathMatchers("/internal/**", "/actuator/health",
+                                "/v3/api-docs/**", "/swagger-ui/**", "/webjars/**").permitAll()
+                        .pathMatchers(HttpMethod.GET, "/api/users/me").authenticated()
+                        .pathMatchers(HttpMethod.PUT, "/api/users/me/password").authenticated()
+                        .pathMatchers(HttpMethod.POST, "/api/users", "/api/users/bulk").hasRole("SUPERVISOR")
+                        .pathMatchers(HttpMethod.DELETE, "/api/users/**").hasRole("SUPERVISOR")
+                        .pathMatchers(HttpMethod.GET, "/api/users").hasRole("SUPERVISOR")
+                        .pathMatchers(HttpMethod.GET, "/api/users/*").authenticated()
+                        .pathMatchers(HttpMethod.PUT, "/api/users/*").authenticated()
+                        .pathMatchers(HttpMethod.POST, "/api/notifications").hasRole("SUPERVISOR")
+                        .pathMatchers(HttpMethod.DELETE, "/api/notifications/*").hasRole("SUPERVISOR")
+                        .pathMatchers(HttpMethod.GET, "/api/notifications/**").authenticated()
+                        .pathMatchers(HttpMethod.PUT, "/api/notifications/*").authenticated()
                         .anyExchange().authenticated())
                 .exceptionHandling(errors -> errors
                         .authenticationEntryPoint(SecurityErrorHandlers.authenticationEntryPoint())
@@ -39,8 +65,23 @@ public class SecurityConfig {
     }
 
     @Bean
-    ReactiveJwtDecoder jwtDecoder(@Value("${security.jwt.secret}") String secret) {
-        return JwtSupport.decoder(secret);
+    RSAKey jwtRsaKey(
+            @Value("${security.jwt.public-key:}") String publicKeyPem,
+            @Value("${security.jwt.private-key:}") String privateKeyPem,
+            @Value("${security.jwt.key-id:poster-rsa-key}") String keyId
+    ) {
+        return JwtSupport.loadOrGenerateRsaKey(publicKeyPem, privateKeyPem, keyId);
+    }
+
+    @Bean
+    JWKSource<SecurityContext> jwkSource(RSAKey rsaKey) {
+        return new ImmutableJWKSet<>(new JWKSet(rsaKey));
+    }
+
+    @Bean
+    ReactiveJwtDecoder jwtDecoder(RSAKey rsaKey) throws com.nimbusds.jose.JOSEException {
+        RSAPublicKey publicKey = rsaKey.toRSAPublicKey();
+        return JwtSupport.decoder(publicKey);
     }
 
     @Bean
@@ -49,7 +90,17 @@ public class SecurityConfig {
     }
 
     @Bean
-    JwtEncoder jwtEncoder(@Value("${security.jwt.secret}") String secret) {
-        return new NimbusJwtEncoder(new ImmutableSecret<>(JwtSupport.secretKey(secret)));
+    AuthenticationManager authenticationManager(
+            UserDetailsService userDetailsService,
+            PasswordEncoder passwordEncoder
+    ) {
+        DaoAuthenticationProvider provider = new DaoAuthenticationProvider(userDetailsService);
+        provider.setPasswordEncoder(passwordEncoder);
+        return new ProviderManager(provider);
+    }
+
+    @Bean
+    JwtEncoder jwtEncoder(JWKSource<SecurityContext> jwkSource) {
+        return new NimbusJwtEncoder(jwkSource);
     }
 }

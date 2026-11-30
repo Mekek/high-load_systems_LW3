@@ -4,6 +4,8 @@ import ifmo.poster.contracts.exception.ConflictException;
 import ifmo.poster.contracts.exception.ResourceNotFoundException;
 import ifmo.poster.order.exception.ServiceUnavailableException;
 import java.util.stream.Collectors;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.ProblemDetail;
 import org.springframework.web.bind.annotation.ExceptionHandler;
@@ -14,6 +16,8 @@ import org.springframework.security.access.AccessDeniedException;
 
 @RestControllerAdvice
 public class OrderExceptionHandler {
+
+    private static final Logger log = LoggerFactory.getLogger(OrderExceptionHandler.class);
 
     @ExceptionHandler(AccessDeniedException.class)
     @ResponseStatus(HttpStatus.FORBIDDEN)
@@ -66,10 +70,8 @@ public class OrderExceptionHandler {
     @ExceptionHandler(Exception.class)
     @ResponseStatus(HttpStatus.INTERNAL_SERVER_ERROR)
     public ProblemDetail handleUnexpected(Exception exception) {
-        String detail = exception.getMessage() == null || exception.getMessage().isBlank()
-                ? "Внутренняя ошибка сервиса заказов"
-                : exception.getMessage();
-        return problem(HttpStatus.INTERNAL_SERVER_ERROR, "Внутренняя ошибка", detail);
+        log.error("Непредвиденная ошибка сервиса заказов", exception);
+        return problem(HttpStatus.INTERNAL_SERVER_ERROR, "Внутренняя ошибка", "Внутренняя ошибка сервиса заказов");
     }
 
     private static ProblemDetail problem(HttpStatus status, String title, String detail) {

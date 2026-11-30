@@ -2,6 +2,7 @@ package ifmo.poster.event;
 
 import static org.assertj.core.api.Assertions.assertThat;
 
+import com.nimbusds.jose.jwk.RSAKey;
 import ifmo.poster.contracts.enums.EventStatus;
 import java.math.BigDecimal;
 import java.time.LocalDateTime;
@@ -20,6 +21,8 @@ import org.springframework.boot.testcontainers.service.connection.ServiceConnect
 import org.springframework.boot.webtestclient.autoconfigure.AutoConfigureWebTestClient;
 import org.springframework.http.MediaType;
 import org.springframework.test.context.ActiveProfiles;
+import org.springframework.test.context.DynamicPropertyRegistry;
+import org.springframework.test.context.DynamicPropertySource;
 import org.springframework.test.web.reactive.server.WebTestClient;
 import ifmo.poster.contracts.support.PostgresTestImage;
 import org.testcontainers.junit.jupiter.Container;
@@ -36,7 +39,7 @@ import org.testcontainers.utility.DockerImageName;
 @Testcontainers
 class EventApiIT {
 
-    private static final String TEST_SECRET = "test-poster-jwt-secret-with-at-least-32-bytes";
+    private static final RSAKey TEST_RSA_KEY = JwtSupport.generateRsaKey("event-test-key");
 
     @Container
     @ServiceConnection
@@ -44,13 +47,20 @@ class EventApiIT {
             DockerImageName.parse(PostgresTestImage.resolve())
     );
 
+    @DynamicPropertySource
+    static void registerJwtPublicKey(DynamicPropertyRegistry registry) {
+        registry.add("security.jwt.jwk-set-uri", () -> "");
+        registry.add("security.jwt.public-key",
+                () -> JwtSupport.encodePublicKeyPem(TEST_RSA_KEY));
+    }
+
     @Autowired
     WebTestClient webTestClient;
 
     @BeforeEach
     void authorizeAsSupervisor() {
         String token = JwtSupport.encode(
-                TEST_SECRET,
+                TEST_RSA_KEY,
                 new AuthenticatedUser(1L, "test-supervisor", Role.SUPERVISOR),
                 Duration.ofHours(1)
         );
@@ -467,6 +477,131 @@ class EventApiIT {
                 .bodyValue(Map.of("events", List.of()))
                 .exchange()
                 .expectStatus().isBadRequest();
+    }
+
+    @Test
+    void roleBasedVisibilityAndRouteAuthorizationAreEnforced() {
+        Long activeEventId = createEvent("Public Active", EventStatus.ACTIVE, List.of("public"));
+        Long pendingEventId = createEvent("Hidden Pending", EventStatus.PENDING, List.of("hidden"));
+        Long blockedEventId = createEvent("Hidden Blocked", EventStatus.BLOCKED, List.of("hidden"));
+
+        WebTestClient anonymous = webTestClient.mutate()
+                .defaultHeaders(headers -> headers.remove(HttpHeaders.AUTHORIZATION))
+                .build();
+        anonymous.get()
+                .uri("/api/events")
+                .exchange()
+                .expectStatus().isUnauthorized();
+
+        WebTestClient userClient = clientWithRole(50L, "ordinary_user", Role.USER);
+        userClient.get()
+                .uri("/api/events/{id}", activeEventId)
+                .exchange()
+                .expectStatus().isOk();
+
+        userClient.get()
+                .uri("/api/events/{id}", pendingEventId)
+                .exchange()
+                .expectStatus().isForbidden();
+
+        userClient.get()
+                .uri("/api/events/{id}", blockedEventId)
+                .exchange()
+                .expectStatus().isForbidden();
+
+        userClient.get()
+                .uri("/api/events/{eventId}/seats", blockedEventId)
+                .exchange()
+                .expectStatus().isForbidden();
+
+        userClient.get()
+                .uri(uriBuilder -> uriBuilder
+                        .path("/api/events")
+                        .queryParam("status", EventStatus.BLOCKED.name())
+                        .build())
+                .exchange()
+                .expectStatus().isForbidden();
+
+        @SuppressWarnings("unchecked")
+        List<Map<String, Object>> userEvents = userClient.get()
+                .uri(uriBuilder -> uriBuilder.path("/api/events").queryParam("afterId", 0).queryParam("limit", 50).build())
+                .exchange()
+                .expectStatus().isOk()
+                .expectBody(List.class)
+                .returnResult()
+                .getResponseBody();
+        assertThat(userEvents).isNotEmpty();
+        assertThat(userEvents)
+                .allSatisfy(item -> assertThat(item.get("status")).isEqualTo(EventStatus.ACTIVE.name()));
+
+        userClient.post()
+                .uri("/api/events")
+                .contentType(MediaType.APPLICATION_JSON)
+                .bodyValue(Map.of(
+                        "eventName", "Forbidden",
+                        "description", "Desc",
+                        "location", "Hall",
+                        "dateTime", LocalDateTime.now().plusDays(1).toString(),
+                        "status", EventStatus.ACTIVE.name(),
+                        "tagNames", List.of()
+                ))
+                .exchange()
+                .expectStatus().isForbidden();
+
+        WebTestClient adminClient = clientWithRole(51L, "catalog_admin", Role.ADMIN);
+        adminClient.put()
+                .uri("/api/events/{id}/moderation", pendingEventId)
+                .contentType(MediaType.APPLICATION_JSON)
+                .bodyValue(Map.of("status", EventStatus.ACTIVE.name()))
+                .exchange()
+                .expectStatus().isForbidden();
+
+        adminClient.post()
+                .uri("/api/registrations")
+                .contentType(MediaType.APPLICATION_JSON)
+                .bodyValue(Map.of("userId", 51, "eventId", activeEventId, "status", "CONFIRMED"))
+                .exchange()
+                .expectStatus().isForbidden();
+
+        WebTestClient censorClient = clientWithRole(52L, "event_censor", Role.CENSOR);
+        censorClient.get()
+                .uri("/api/events/{id}", pendingEventId)
+                .exchange()
+                .expectStatus().isOk();
+
+        censorClient.put()
+                .uri("/api/events/{id}/moderation", pendingEventId)
+                .contentType(MediaType.APPLICATION_JSON)
+                .bodyValue(Map.of("status", EventStatus.ACTIVE.name()))
+                .exchange()
+                .expectStatus().isOk()
+                .expectBody()
+                .jsonPath("$.status").isEqualTo("ACTIVE");
+
+        censorClient.post()
+                .uri("/api/events")
+                .contentType(MediaType.APPLICATION_JSON)
+                .bodyValue(Map.of(
+                        "eventName", "Censor Cannot Create",
+                        "description", "Desc",
+                        "location", "Hall",
+                        "dateTime", LocalDateTime.now().plusDays(1).toString(),
+                        "status", EventStatus.ACTIVE.name(),
+                        "tagNames", List.of()
+                ))
+                .exchange()
+                .expectStatus().isForbidden();
+    }
+
+    private WebTestClient clientWithRole(Long id, String userName, Role role) {
+        String token = JwtSupport.encode(
+                TEST_RSA_KEY,
+                new AuthenticatedUser(id, userName, role),
+                Duration.ofHours(1)
+        );
+        return webTestClient.mutate()
+                .defaultHeaders(headers -> headers.setBearerAuth(token))
+                .build();
     }
 
     @SuppressWarnings("unchecked")

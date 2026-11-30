@@ -2,6 +2,7 @@ package ifmo.poster.user;
 
 import static org.assertj.core.api.Assertions.assertThat;
 
+import com.nimbusds.jose.jwk.RSAKey;
 import ifmo.poster.contracts.enums.Role;
 import java.util.List;
 import java.util.Map;
@@ -30,8 +31,6 @@ import org.testcontainers.utility.DockerImageName;
 @Testcontainers
 class UserApiIT {
 
-    private static final String TEST_SECRET = "test-poster-jwt-secret-with-at-least-32-bytes";
-
     @Container
     @ServiceConnection
     static final PostgreSQLContainer POSTGRES = new PostgreSQLContainer(
@@ -41,10 +40,13 @@ class UserApiIT {
     @Autowired
     WebTestClient webTestClient;
 
+    @Autowired
+    RSAKey jwtRsaKey;
+
     @BeforeEach
     void authorizeAsSupervisor() {
         String token = JwtSupport.encode(
-                TEST_SECRET,
+                jwtRsaKey,
                 new AuthenticatedUser(1L, "test-supervisor", Role.SUPERVISOR),
                 Duration.ofHours(1)
         );
@@ -254,7 +256,7 @@ class UserApiIT {
     @Test
     void onlySupervisorCanCreateUsers() {
         String userToken = JwtSupport.encode(
-                TEST_SECRET,
+                jwtRsaKey,
                 new AuthenticatedUser(99L, "ordinary-user", Role.USER),
                 Duration.ofHours(1)
         );
@@ -286,6 +288,159 @@ class UserApiIT {
                 .expectStatus().isUnauthorized()
                 .expectBody()
                 .jsonPath("$.error").isEqualTo("Требуется действующий JWT-токен");
+    }
+
+    @Test
+    void jwksEndpointExposesOnlyPublicKeyAndIsPermittedWithoutAuth() {
+        webTestClient.mutate()
+                .defaultHeaders(headers -> headers.remove(HttpHeaders.AUTHORIZATION))
+                .build()
+                .get()
+                .uri("/.well-known/jwks.json")
+                .exchange()
+                .expectStatus().isOk()
+                .expectBody()
+                .jsonPath("$.keys[0].kty").isEqualTo("RSA")
+                .jsonPath("$.keys[0].kid").isEqualTo(jwtRsaKey.getKeyID())
+                .jsonPath("$.keys[0].n").isNotEmpty()
+                .jsonPath("$.keys[0].e").isNotEmpty()
+                .jsonPath("$.keys[0].d").doesNotExist()
+                .jsonPath("$.keys[0].p").doesNotExist()
+                .jsonPath("$.keys[0].q").doesNotExist();
+    }
+
+    @Test
+    void currentUserProfileAndPasswordChangeWorkWithoutLeakingPassword() {
+        Long userId = createUser("profile_user", "profile@example.com");
+
+        @SuppressWarnings("unchecked")
+        Map<String, Object> loginResult = webTestClient.mutate()
+                .defaultHeaders(headers -> headers.remove(HttpHeaders.AUTHORIZATION))
+                .build()
+                .post()
+                .uri("/api/auth/login")
+                .contentType(MediaType.APPLICATION_JSON)
+                .bodyValue(Map.of("userName", "profile_user", "password", "Password1!"))
+                .exchange()
+                .expectStatus().isOk()
+                .expectBody(Map.class)
+                .returnResult()
+                .getResponseBody();
+
+        assertThat(loginResult).isNotNull();
+        String userToken = (String) loginResult.get("accessToken");
+        WebTestClient userClient = webTestClient.mutate()
+                .defaultHeaders(headers -> headers.setBearerAuth(userToken))
+                .build();
+
+        userClient.get()
+                .uri("/api/users/me")
+                .exchange()
+                .expectStatus().isOk()
+                .expectHeader().doesNotExist(HttpHeaders.SET_COOKIE)
+                .expectBody()
+                .jsonPath("$.id").isEqualTo(userId.intValue())
+                .jsonPath("$.userName").isEqualTo("profile_user")
+                .jsonPath("$.email").isEqualTo("profile@example.com")
+                .jsonPath("$.role").isEqualTo("USER")
+                .jsonPath("$.password").doesNotExist()
+                .jsonPath("$.passwordHash").doesNotExist();
+
+        userClient.put()
+                .uri("/api/users/me/password")
+                .contentType(MediaType.APPLICATION_JSON)
+                .bodyValue(Map.of(
+                        "currentPassword", "WrongPass1!",
+                        "newPassword", "NewStrongPass2!"
+                ))
+                .exchange()
+                .expectStatus().isUnauthorized();
+
+        userClient.put()
+                .uri("/api/users/me/password")
+                .contentType(MediaType.APPLICATION_JSON)
+                .bodyValue(Map.of(
+                        "currentPassword", "Password1!",
+                        "newPassword", "NewStrongPass2!"
+                ))
+                .exchange()
+                .expectStatus().isNoContent();
+
+        webTestClient.mutate()
+                .defaultHeaders(headers -> headers.remove(HttpHeaders.AUTHORIZATION))
+                .build()
+                .post()
+                .uri("/api/auth/login")
+                .contentType(MediaType.APPLICATION_JSON)
+                .bodyValue(Map.of("userName", "profile_user", "password", "Password1!"))
+                .exchange()
+                .expectStatus().isUnauthorized();
+
+        webTestClient.mutate()
+                .defaultHeaders(headers -> headers.remove(HttpHeaders.AUTHORIZATION))
+                .build()
+                .post()
+                .uri("/api/auth/login")
+                .contentType(MediaType.APPLICATION_JSON)
+                .bodyValue(Map.of("userName", "profile_user", "password", "NewStrongPass2!"))
+                .exchange()
+                .expectStatus().isOk();
+    }
+
+    @Test
+    void userCanMarkOwnNotificationReadButCannotModifyContent() {
+        Long userId = createUser("notif_owner", "notif_owner@example.com");
+
+        @SuppressWarnings("unchecked")
+        Map<String, Object> created = webTestClient.post()
+                .uri("/api/notifications")
+                .contentType(MediaType.APPLICATION_JSON)
+                .bodyValue(Map.of(
+                        "userId", userId,
+                        "title", "System notice",
+                        "message", "Original message"
+                ))
+                .exchange()
+                .expectStatus().isCreated()
+                .expectBody(Map.class)
+                .returnResult()
+                .getResponseBody();
+
+        assertThat(created).isNotNull();
+        Long notificationId = ((Number) created.get("id")).longValue();
+
+        String userToken = JwtSupport.encode(
+                jwtRsaKey,
+                new AuthenticatedUser(userId, "notif_owner", Role.USER),
+                Duration.ofHours(1)
+        );
+        WebTestClient userClient = webTestClient.mutate()
+                .defaultHeaders(headers -> headers.setBearerAuth(userToken))
+                .build();
+
+        userClient.put()
+                .uri("/api/notifications/{id}", notificationId)
+                .contentType(MediaType.APPLICATION_JSON)
+                .bodyValue(Map.of(
+                        "title", "Tampered",
+                        "message", "Original message",
+                        "read", true
+                ))
+                .exchange()
+                .expectStatus().isForbidden();
+
+        userClient.put()
+                .uri("/api/notifications/{id}", notificationId)
+                .contentType(MediaType.APPLICATION_JSON)
+                .bodyValue(Map.of(
+                        "title", "System notice",
+                        "message", "Original message",
+                        "read", true
+                ))
+                .exchange()
+                .expectStatus().isOk()
+                .expectBody()
+                .jsonPath("$.read").isEqualTo(true);
     }
 
     @SuppressWarnings("unchecked")

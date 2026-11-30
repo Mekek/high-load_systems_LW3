@@ -4,9 +4,10 @@ import ifmo.poster.user.dto.LoginRequest;
 import ifmo.poster.user.dto.TokenResponse;
 import ifmo.poster.user.exception.AuthenticationFailedException;
 import ifmo.poster.user.security.PosterUserDetails;
-import org.springframework.security.core.userdetails.UserDetailsService;
-import org.springframework.security.core.userdetails.UsernameNotFoundException;
-import org.springframework.security.crypto.password.PasswordEncoder;
+import org.springframework.security.authentication.AuthenticationManager;
+import org.springframework.security.authentication.UsernamePasswordAuthenticationToken;
+import org.springframework.security.core.Authentication;
+import org.springframework.security.core.AuthenticationException;
 import org.springframework.stereotype.Service;
 import reactor.core.publisher.Mono;
 import reactor.core.scheduler.Schedulers;
@@ -14,17 +15,14 @@ import reactor.core.scheduler.Schedulers;
 @Service
 public class AuthService {
 
-    private final UserDetailsService userDetailsService;
-    private final PasswordEncoder passwordEncoder;
+    private final AuthenticationManager authenticationManager;
     private final JwtTokenService jwtTokenService;
 
     public AuthService(
-            UserDetailsService userDetailsService,
-            PasswordEncoder passwordEncoder,
+            AuthenticationManager authenticationManager,
             JwtTokenService jwtTokenService
     ) {
-        this.userDetailsService = userDetailsService;
-        this.passwordEncoder = passwordEncoder;
+        this.authenticationManager = authenticationManager;
         this.jwtTokenService = jwtTokenService;
     }
 
@@ -34,19 +32,15 @@ public class AuthService {
     }
 
     private TokenResponse authenticate(LoginRequest request) {
-        PosterUserDetails userDetails;
+        Authentication authentication;
         try {
-            userDetails = (PosterUserDetails) userDetailsService.loadUserByUsername(request.userName());
-        } catch (UsernameNotFoundException ex) {
-            throw invalidCredentials();
+            authentication = authenticationManager.authenticate(
+                    UsernamePasswordAuthenticationToken.unauthenticated(request.userName(), request.password())
+            );
+        } catch (AuthenticationException ex) {
+            throw new AuthenticationFailedException("Неверное имя пользователя или пароль");
         }
-        if (!passwordEncoder.matches(request.password(), userDetails.getPassword())) {
-            throw invalidCredentials();
-        }
+        PosterUserDetails userDetails = (PosterUserDetails) authentication.getPrincipal();
         return jwtTokenService.issue(userDetails.getDomainUser());
-    }
-
-    private AuthenticationFailedException invalidCredentials() {
-        return new AuthenticationFailedException("Неверное имя пользователя или пароль");
     }
 }

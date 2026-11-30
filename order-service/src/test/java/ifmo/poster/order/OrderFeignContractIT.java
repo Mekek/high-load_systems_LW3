@@ -2,6 +2,8 @@ package ifmo.poster.order;
 
 import static org.assertj.core.api.Assertions.assertThat;
 
+import com.nimbusds.jose.jwk.JWKSet;
+import com.nimbusds.jose.jwk.RSAKey;
 import ifmo.poster.contracts.enums.OrderStatus;
 import ifmo.poster.contracts.enums.Role;
 import ifmo.poster.security.AuthenticatedUser;
@@ -41,7 +43,7 @@ import org.testcontainers.utility.DockerImageName;
 @Testcontainers
 class OrderFeignContractIT {
 
-    private static final String TEST_SECRET = "test-poster-jwt-secret-with-at-least-32-bytes";
+    private static final RSAKey TEST_RSA_KEY = JwtSupport.generateRsaKey("feign-jwks-test-key");
 
     @Container
     @ServiceConnection
@@ -51,19 +53,24 @@ class OrderFeignContractIT {
 
     static MockWebServer userService;
     static MockWebServer eventService;
+    static MockWebServer jwksServer;
 
     @BeforeAll
     static void startServers() throws IOException {
         userService = new MockWebServer();
         eventService = new MockWebServer();
+        jwksServer = new MockWebServer();
         userService.start();
         eventService.start();
+        jwksServer.start();
+        jwksServer.enqueue(jsonResponse(200, new JWKSet(TEST_RSA_KEY).toPublicJWKSet().toString()));
     }
 
     @AfterAll
     static void stopServers() throws IOException {
         userService.shutdown();
         eventService.shutdown();
+        jwksServer.shutdown();
     }
 
     /** Порты MockWebServer известны только после старта — в YAML заранее не прописать. */
@@ -71,6 +78,7 @@ class OrderFeignContractIT {
     static void mockDownstreamUrls(DynamicPropertyRegistry registry) {
         registry.add("clients.user-service.url", () -> userService.url("/").toString().replaceAll("/$", ""));
         registry.add("clients.event-service.url", () -> eventService.url("/").toString().replaceAll("/$", ""));
+        registry.add("security.jwt.jwk-set-uri", () -> jwksServer.url("/.well-known/jwks.json").toString());
     }
 
     @Autowired
@@ -79,7 +87,7 @@ class OrderFeignContractIT {
     @BeforeEach
     void authorizeAsSupervisor() {
         String token = JwtSupport.encode(
-                TEST_SECRET,
+                TEST_RSA_KEY,
                 new AuthenticatedUser(1L, "test-supervisor", Role.SUPERVISOR),
                 Duration.ofHours(1)
         );

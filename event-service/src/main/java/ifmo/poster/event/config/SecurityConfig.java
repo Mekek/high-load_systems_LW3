@@ -5,11 +5,13 @@ import ifmo.poster.security.SecurityErrorHandlers;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
+import org.springframework.http.HttpMethod;
 import org.springframework.security.config.annotation.method.configuration.EnableReactiveMethodSecurity;
 import org.springframework.security.config.annotation.web.reactive.EnableWebFluxSecurity;
 import org.springframework.security.config.web.server.ServerHttpSecurity;
 import org.springframework.security.oauth2.jwt.ReactiveJwtDecoder;
 import org.springframework.security.web.server.SecurityWebFilterChain;
+import org.springframework.security.web.server.context.NoOpServerSecurityContextRepository;
 
 @Configuration
 @EnableWebFluxSecurity
@@ -20,10 +22,25 @@ public class SecurityConfig {
     SecurityWebFilterChain securityWebFilterChain(ServerHttpSecurity http) {
         return http
                 .csrf(ServerHttpSecurity.CsrfSpec::disable)
+                .httpBasic(ServerHttpSecurity.HttpBasicSpec::disable)
+                .formLogin(ServerHttpSecurity.FormLoginSpec::disable)
+                .securityContextRepository(NoOpServerSecurityContextRepository.getInstance())
                 .authorizeExchange(exchange -> exchange
                         .pathMatchers("/internal/**", "/actuator/health", "/v3/api-docs/**",
-                                "/swagger-ui/**", "/webjars/**")
-                        .permitAll()
+                                "/swagger-ui/**", "/webjars/**").permitAll()
+                        .pathMatchers(HttpMethod.DELETE, "/api/events/data").hasRole("SUPERVISOR")
+                        .pathMatchers(HttpMethod.PUT, "/api/events/*/moderation").hasAnyRole("CENSOR", "SUPERVISOR")
+                        .pathMatchers(HttpMethod.POST, "/api/events", "/api/events/bulk",
+                                "/api/tags", "/api/ticket-types").hasAnyRole("ADMIN", "SUPERVISOR")
+                        .pathMatchers(HttpMethod.PUT, "/api/events/*", "/api/tags/*", "/api/ticket-types/*")
+                        .hasAnyRole("ADMIN", "SUPERVISOR")
+                        .pathMatchers(HttpMethod.DELETE, "/api/events/*", "/api/tags/*", "/api/ticket-types/*")
+                        .hasAnyRole("ADMIN", "SUPERVISOR")
+                        .pathMatchers(HttpMethod.GET, "/api/events/**", "/api/tags/**", "/api/ticket-types/**")
+                        .authenticated()
+                        .pathMatchers(HttpMethod.POST, "/api/registrations", "/api/ticket-waitlist")
+                        .hasAnyRole("USER", "SUPERVISOR")
+                        .pathMatchers("/api/registrations/**", "/api/ticket-waitlist/**").authenticated()
                         .anyExchange().authenticated())
                 .exceptionHandling(errors -> errors
                         .authenticationEntryPoint(SecurityErrorHandlers.authenticationEntryPoint())
@@ -34,7 +51,10 @@ public class SecurityConfig {
     }
 
     @Bean
-    ReactiveJwtDecoder jwtDecoder(@Value("${security.jwt.secret}") String secret) {
-        return JwtSupport.decoder(secret);
+    ReactiveJwtDecoder jwtDecoder(
+            @Value("${security.jwt.jwk-set-uri:}") String jwkSetUri,
+            @Value("${security.jwt.public-key:}") String publicKeyPem
+    ) {
+        return JwtSupport.resourceServerDecoder(jwkSetUri, publicKeyPem);
     }
 }

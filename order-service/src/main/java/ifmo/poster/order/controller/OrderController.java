@@ -37,6 +37,7 @@ public class OrderController {
 
     @PostMapping
     @ResponseStatus(HttpStatus.CREATED)
+    @PreAuthorize("hasAnyRole('USER', 'SUPERVISOR')")
     public Mono<OrderResponse> create(
             @Valid @RequestBody CreateOrderRequest request,
             @AuthenticationPrincipal Jwt jwt

@@ -1,5 +1,6 @@
 package ifmo.poster.user.entity;
 
+import com.fasterxml.jackson.annotation.JsonIgnore;
 import ifmo.poster.contracts.enums.Role;
 import jakarta.persistence.Column;
 import jakarta.persistence.Entity;
@@ -38,6 +39,7 @@ public class User {
 
     @NotBlank
     @Column(name = "password_hash", nullable = false, length = 60)
+    @JsonIgnore
     private String passwordHash;
 
     @NotNull

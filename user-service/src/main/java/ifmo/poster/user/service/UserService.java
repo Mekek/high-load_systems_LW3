@@ -1,12 +1,14 @@
 package ifmo.poster.user.service;
 
 import ifmo.poster.contracts.user.UserDto;
+import ifmo.poster.user.dto.ChangePasswordRequest;
 import ifmo.poster.user.dto.CreateUserRequest;
 import ifmo.poster.user.dto.UpdateUserRequest;
 import ifmo.poster.user.dto.UserResponse;
 import ifmo.poster.user.entity.User;
 import ifmo.poster.contracts.exception.ConflictException;
 import ifmo.poster.contracts.exception.ResourceNotFoundException;
+import ifmo.poster.user.exception.AuthenticationFailedException;
 import ifmo.poster.user.mapper.UserMapper;
 import ifmo.poster.user.repository.NotificationRepository;
 import ifmo.poster.user.repository.UserRepository;
@@ -95,6 +97,18 @@ public class UserService {
                     assertUnique(request.userName(), request.email(), id);
                     UserMapper.updateEntity(user, request);
                     return UserMapper.toResponse(userRepository.save(user));
+                }))
+                .subscribeOn(Schedulers.boundedElastic());
+    }
+
+    public Mono<Void> changePassword(Long id, ChangePasswordRequest request) {
+        return Mono.<Void>fromRunnable(() -> transactionTemplate.executeWithoutResult(status -> {
+                    User user = requireUser(id);
+                    if (!passwordEncoder.matches(request.currentPassword(), user.getPasswordHash())) {
+                        throw new AuthenticationFailedException("Неверный текущий пароль");
+                    }
+                    user.setPasswordHash(passwordEncoder.encode(request.newPassword()));
+                    userRepository.save(user);
                 }))
                 .subscribeOn(Schedulers.boundedElastic());
     }

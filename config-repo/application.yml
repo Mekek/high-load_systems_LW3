@@ -11,7 +11,7 @@ openapi:
 
 security:
   jwt:
-    secret: ${JWT_SECRET}
+    jwk-set-uri: ${JWT_JWK_SET_URI:http://user-service:8081/.well-known/jwks.json}
     expiration-seconds: ${JWT_EXPIRATION_SECONDS:3600}
 
 logging:

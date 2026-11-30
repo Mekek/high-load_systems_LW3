@@ -77,6 +77,15 @@ public class NotificationController {
         AuthenticatedUser actor = JwtSupport.authenticatedUser(jwt);
         return notificationService.getById(id)
                 .map(body -> requireOwnerOrSupervisor(body, actor))
+                .doOnNext(existing -> {
+                    if (!actor.isSupervisor()
+                            && (!existing.title().equals(request.title())
+                            || !existing.message().equals(request.message()))) {
+                        throw new AccessDeniedException(
+                                "Пользователь может изменять только статус прочтения уведомления"
+                        );
+                    }
+                })
                 .flatMap(ignored -> notificationService.update(id, request));
     }
 

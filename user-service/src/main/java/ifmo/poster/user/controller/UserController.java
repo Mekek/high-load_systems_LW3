@@ -1,7 +1,9 @@
 package ifmo.poster.user.controller;
 
 import ifmo.poster.contracts.support.Pagination;
+import ifmo.poster.security.AuthenticatedUser;
 import ifmo.poster.user.dto.BulkCreateUsersRequest;
+import ifmo.poster.user.dto.ChangePasswordRequest;
 import ifmo.poster.user.dto.CreateUserRequest;
 import ifmo.poster.user.dto.UpdateUserRequest;
 import ifmo.poster.user.dto.UserResponse;
@@ -54,6 +56,24 @@ public class UserController {
     @PreAuthorize("hasRole('SUPERVISOR')")
     public Mono<Void> clearAllData() {
         return userService.clearAllData();
+    }
+
+    @GetMapping("/me")
+    @PreAuthorize("isAuthenticated()")
+    public Mono<UserResponse> currentUser(@AuthenticationPrincipal Jwt jwt) {
+        AuthenticatedUser actor = JwtSupport.authenticatedUser(jwt);
+        return userService.getById(actor.id());
+    }
+
+    @PutMapping("/me/password")
+    @ResponseStatus(HttpStatus.NO_CONTENT)
+    @PreAuthorize("isAuthenticated()")
+    public Mono<Void> changePassword(
+            @Valid @RequestBody ChangePasswordRequest request,
+            @AuthenticationPrincipal Jwt jwt
+    ) {
+        AuthenticatedUser actor = JwtSupport.authenticatedUser(jwt);
+        return userService.changePassword(actor.id(), request);
     }
 
     @GetMapping("/{id}")
