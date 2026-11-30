@@ -1,5 +1,6 @@
 package ifmo.poster.order.config;
 
+import ifmo.poster.security.AccessGuard;
 import ifmo.poster.security.JwtSupport;
 import ifmo.poster.security.SecurityErrorHandlers;
 import org.springframework.beans.factory.annotation.Value;
@@ -40,6 +41,11 @@ public class SecurityConfig {
                 .oauth2ResourceServer(resourceServer -> resourceServer
                         .jwt(jwt -> jwt.jwtAuthenticationConverter(JwtSupport.authenticationConverter())))
                 .build();
+    }
+
+    @Bean("accessGuard")
+    AccessGuard accessGuard() {
+        return new AccessGuard();
     }
 
     @Bean

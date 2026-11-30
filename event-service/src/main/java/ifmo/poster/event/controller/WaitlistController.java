@@ -13,6 +13,7 @@ import lombok.RequiredArgsConstructor;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.server.reactive.ServerHttpResponse;
 import org.springframework.security.access.AccessDeniedException;
+import org.springframework.security.access.prepost.PostAuthorize;
 import org.springframework.security.access.prepost.PreAuthorize;
 import org.springframework.security.core.annotation.AuthenticationPrincipal;
 import org.springframework.security.oauth2.jwt.Jwt;
@@ -37,22 +38,15 @@ public class WaitlistController {
 
     @PostMapping
     @ResponseStatus(HttpStatus.CREATED)
-    @PreAuthorize("hasAnyRole('USER', 'SUPERVISOR')")
-    public Mono<WaitlistResponse> create(
-            @Valid @RequestBody CreateWaitlistRequest request,
-            @AuthenticationPrincipal Jwt jwt
-    ) {
-        requireOwnerOrSupervisor(request.userId(), JwtSupport.authenticatedUser(jwt));
+    @PreAuthorize("hasAnyRole('USER', 'SUPERVISOR') and @accessGuard.isSupervisorOrOwns(#request.userId(), authentication)")
+    public Mono<WaitlistResponse> create(@Valid @RequestBody CreateWaitlistRequest request) {
         return waitlistService.create(request);
     }
 
     @GetMapping("/{id}")
-    public Mono<WaitlistResponse> getById(
-            @PathVariable Long id,
-            @AuthenticationPrincipal Jwt jwt
-    ) {
-        return waitlistService.getById(id)
-                .map(body -> requireOwnerOrSupervisor(body, JwtSupport.authenticatedUser(jwt)));
+    @PostAuthorize("@accessGuard.isSupervisorOrOwns(returnObject.userId(), authentication)")
+    public Mono<WaitlistResponse> getById(@PathVariable Long id) {
+        return waitlistService.getById(id);
     }
 
     @GetMapping

@@ -124,6 +124,43 @@ class AuthServiceTest {
                 .isInstanceOf(AuthenticationFailedException.class);
     }
 
+    @Test
+    void rejectsDisabledAndLockedUsersOnLoginAndRefresh() {
+        User disabled = user("disabled_user", "Correct123!");
+        disabled.setEnabled(false);
+        when(userDetailsService.loadUserByUsername("disabled_user")).thenReturn(new PosterUserDetails(disabled));
+
+        assertThatThrownBy(() -> authService.login(new LoginRequest("disabled_user", "Correct123!")).block())
+                .isInstanceOf(AuthenticationFailedException.class)
+                .hasMessage("Учётная запись отключена");
+
+        String disabledRefresh = JwtSupport.encodeRefresh(
+                rsaKey,
+                new AuthenticatedUser(1L, "disabled_user", Role.USER),
+                Duration.ofDays(1)
+        );
+        assertThatThrownBy(() -> authService.refresh(new RefreshTokenRequest(disabledRefresh)).block())
+                .isInstanceOf(AuthenticationFailedException.class)
+                .hasMessage("Учётная запись отключена");
+
+        User locked = user("locked_user", "Correct123!");
+        locked.setLocked(true);
+        when(userDetailsService.loadUserByUsername("locked_user")).thenReturn(new PosterUserDetails(locked));
+
+        assertThatThrownBy(() -> authService.login(new LoginRequest("locked_user", "Correct123!")).block())
+                .isInstanceOf(AuthenticationFailedException.class)
+                .hasMessage("Учётная запись заблокирована");
+
+        String lockedRefresh = JwtSupport.encodeRefresh(
+                rsaKey,
+                new AuthenticatedUser(1L, "locked_user", Role.USER),
+                Duration.ofDays(1)
+        );
+        assertThatThrownBy(() -> authService.refresh(new RefreshTokenRequest(lockedRefresh)).block())
+                .isInstanceOf(AuthenticationFailedException.class)
+                .hasMessage("Учётная запись заблокирована");
+    }
+
     private User user(String userName, String rawPassword) {
         User user = new User();
         user.setId(1L);

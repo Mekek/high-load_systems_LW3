@@ -328,6 +328,11 @@ class OrderApiIT {
         assertThat(created).isNotNull();
         Long orderId = ((Number) created.get("id")).longValue();
 
+        clientWithRole(999L, "other_buyer", Role.USER).get()
+                .uri("/api/orders/{id}", orderId)
+                .exchange()
+                .expectStatus().isForbidden();
+
         userClientToken.put()
                 .uri("/api/orders/{id}/status", orderId)
                 .contentType(MediaType.APPLICATION_JSON)

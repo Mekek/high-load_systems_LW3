@@ -9,6 +9,8 @@ import ifmo.poster.user.entity.User;
 import ifmo.poster.user.exception.AuthenticationFailedException;
 import ifmo.poster.user.security.PosterUserDetails;
 import org.springframework.security.authentication.AuthenticationManager;
+import org.springframework.security.authentication.DisabledException;
+import org.springframework.security.authentication.LockedException;
 import org.springframework.security.authentication.UsernamePasswordAuthenticationToken;
 import org.springframework.security.core.Authentication;
 import org.springframework.security.core.AuthenticationException;
@@ -72,6 +74,10 @@ public class AuthService {
             authentication = authenticationManager.authenticate(
                     UsernamePasswordAuthenticationToken.unauthenticated(request.userName(), request.password())
             );
+        } catch (DisabledException ex) {
+            throw new AuthenticationFailedException("Учётная запись отключена");
+        } catch (LockedException ex) {
+            throw new AuthenticationFailedException("Учётная запись заблокирована");
         } catch (AuthenticationException ex) {
             throw new AuthenticationFailedException("Неверное имя пользователя или пароль");
         }
@@ -89,6 +95,12 @@ public class AuthService {
         User domainUser = userDetails.getDomainUser();
         if (!refreshUser.owns(domainUser.getId())) {
             throw new AuthenticationFailedException("Недействительный или просроченный refresh-токен");
+        }
+        if (!domainUser.isEnabled()) {
+            throw new AuthenticationFailedException("Учётная запись отключена");
+        }
+        if (domainUser.isLocked()) {
+            throw new AuthenticationFailedException("Учётная запись заблокирована");
         }
         return jwtTokenService.issue(domainUser);
     }

@@ -76,6 +76,12 @@ class UserApiIT {
         webTestClient.get()
                 .uri("/internal/users/{id}", userId)
                 .exchange()
+                .expectStatus().isForbidden();
+
+        webTestClient.get()
+                .uri("/internal/users/{id}", userId)
+                .header(JwtSupport.INTERNAL_TOKEN_HEADER, "test-internal-token")
+                .exchange()
                 .expectStatus().isOk()
                 .expectBody()
                 .jsonPath("$.userName").isEqualTo("alice01");
@@ -510,6 +516,104 @@ class UserApiIT {
                 .expectStatus().isOk()
                 .expectBody()
                 .jsonPath("$.read").isEqualTo(true);
+
+        String otherUserToken = JwtSupport.encode(
+                jwtRsaKey,
+                new AuthenticatedUser(userId + 999, "other_user", Role.USER),
+                Duration.ofHours(1)
+        );
+        webTestClient.mutate()
+                .defaultHeaders(headers -> headers.setBearerAuth(otherUserToken))
+                .build()
+                .get()
+                .uri("/api/notifications/{id}", notificationId)
+                .exchange()
+                .expectStatus().isForbidden();
+    }
+
+    @Test
+    void supervisorCanDisableOrLockAccountBlockingLoginAndRefresh() {
+        Long userId = createUser("status_user", "status@example.com");
+
+        @SuppressWarnings("unchecked")
+        Map<String, Object> loginResult = webTestClient.mutate()
+                .defaultHeaders(headers -> headers.remove(HttpHeaders.AUTHORIZATION))
+                .build()
+                .post()
+                .uri("/api/auth/login")
+                .contentType(MediaType.APPLICATION_JSON)
+                .bodyValue(Map.of("userName", "status_user", "password", "Password1!"))
+                .exchange()
+                .expectStatus().isOk()
+                .expectBody(Map.class)
+                .returnResult()
+                .getResponseBody();
+        assertThat(loginResult).isNotNull();
+        String refreshToken = (String) loginResult.get("refreshToken");
+        String accessToken = (String) loginResult.get("accessToken");
+
+        // Обычный USER не может менять статус активности/блокировки
+        webTestClient.mutate()
+                .defaultHeaders(headers -> headers.setBearerAuth(accessToken))
+                .build()
+                .put()
+                .uri("/api/users/{id}/status", userId)
+                .contentType(MediaType.APPLICATION_JSON)
+                .bodyValue(Map.of("enabled", false, "locked", true))
+                .exchange()
+                .expectStatus().isForbidden();
+
+        // SUPERVISOR блокирует и отключает пользователя
+        webTestClient.put()
+                .uri("/api/users/{id}/status", userId)
+                .contentType(MediaType.APPLICATION_JSON)
+                .bodyValue(Map.of("enabled", false, "locked", true))
+                .exchange()
+                .expectStatus().isOk()
+                .expectBody()
+                .jsonPath("$.enabled").isEqualTo(false)
+                .jsonPath("$.locked").isEqualTo(true);
+
+        webTestClient.mutate()
+                .defaultHeaders(headers -> headers.remove(HttpHeaders.AUTHORIZATION))
+                .build()
+                .post()
+                .uri("/api/auth/login")
+                .contentType(MediaType.APPLICATION_JSON)
+                .bodyValue(Map.of("userName", "status_user", "password", "Password1!"))
+                .exchange()
+                .expectStatus().isUnauthorized();
+
+        webTestClient.mutate()
+                .defaultHeaders(headers -> headers.remove(HttpHeaders.AUTHORIZATION))
+                .build()
+                .post()
+                .uri("/api/auth/refresh")
+                .contentType(MediaType.APPLICATION_JSON)
+                .bodyValue(Map.of("refreshToken", refreshToken))
+                .exchange()
+                .expectStatus().isUnauthorized();
+
+        // Разблокировка восстанавливает вход
+        webTestClient.put()
+                .uri("/api/users/{id}/status", userId)
+                .contentType(MediaType.APPLICATION_JSON)
+                .bodyValue(Map.of("enabled", true, "locked", false))
+                .exchange()
+                .expectStatus().isOk()
+                .expectBody()
+                .jsonPath("$.enabled").isEqualTo(true)
+                .jsonPath("$.locked").isEqualTo(false);
+
+        webTestClient.mutate()
+                .defaultHeaders(headers -> headers.remove(HttpHeaders.AUTHORIZATION))
+                .build()
+                .post()
+                .uri("/api/auth/login")
+                .contentType(MediaType.APPLICATION_JSON)
+                .bodyValue(Map.of("userName", "status_user", "password", "Password1!"))
+                .exchange()
+                .expectStatus().isOk();
     }
 
     @SuppressWarnings("unchecked")

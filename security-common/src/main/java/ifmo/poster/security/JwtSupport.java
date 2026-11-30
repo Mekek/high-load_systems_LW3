@@ -7,9 +7,11 @@ import com.nimbusds.jose.jwk.KeyUse;
 import com.nimbusds.jose.jwk.RSAKey;
 import com.nimbusds.jose.jwk.source.ImmutableJWKSet;
 import ifmo.poster.contracts.enums.Role;
+import java.nio.charset.StandardCharsets;
 import java.security.KeyFactory;
 import java.security.KeyPair;
 import java.security.KeyPairGenerator;
+import java.security.MessageDigest;
 import java.security.NoSuchAlgorithmException;
 import java.security.interfaces.RSAPrivateKey;
 import java.security.interfaces.RSAPublicKey;
@@ -23,6 +25,8 @@ import java.util.List;
 import java.util.UUID;
 import org.springframework.core.convert.converter.Converter;
 import org.springframework.security.authentication.AbstractAuthenticationToken;
+import org.springframework.security.authorization.AuthorizationDecision;
+import org.springframework.security.authorization.ReactiveAuthorizationManager;
 import org.springframework.security.core.authority.SimpleGrantedAuthority;
 import org.springframework.security.oauth2.jose.jws.SignatureAlgorithm;
 import org.springframework.security.oauth2.jwt.JwsHeader;
@@ -35,6 +39,7 @@ import org.springframework.security.oauth2.jwt.NimbusReactiveJwtDecoder;
 import org.springframework.security.oauth2.jwt.ReactiveJwtDecoder;
 import org.springframework.security.oauth2.server.resource.InvalidBearerTokenException;
 import org.springframework.security.oauth2.server.resource.authentication.JwtAuthenticationToken;
+import org.springframework.security.web.server.authorization.AuthorizationContext;
 import reactor.core.publisher.Mono;
 
 public final class JwtSupport {
@@ -43,6 +48,7 @@ public final class JwtSupport {
     public static final String TOKEN_TYPE_CLAIM = "type";
     public static final String TOKEN_TYPE_ACCESS = "access";
     public static final String TOKEN_TYPE_REFRESH = "refresh";
+    public static final String INTERNAL_TOKEN_HEADER = "X-Internal-Token";
 
     private JwtSupport() {
         throw new AssertionError("Suppress default constructor for noninstantiability");
@@ -141,6 +147,19 @@ public final class JwtSupport {
             return decoder(parsePublicKey(publicKeyPem));
         }
         throw new IllegalStateException("Не задан ни security.jwt.jwk-set-uri, ни security.jwt.public-key");
+    }
+
+    public static ReactiveAuthorizationManager<AuthorizationContext> internalServiceAccess(String expectedToken) {
+        if (expectedToken == null || expectedToken.isBlank()) {
+            throw new IllegalStateException("security.internal.token не должен быть пустым");
+        }
+        byte[] expected = expectedToken.getBytes(StandardCharsets.UTF_8);
+        return (authentication, context) -> {
+            String actualHeader = context.getExchange().getRequest().getHeaders().getFirst(INTERNAL_TOKEN_HEADER);
+            boolean allowed = actualHeader != null
+                    && MessageDigest.isEqual(expected, actualHeader.getBytes(StandardCharsets.UTF_8));
+            return Mono.just(new AuthorizationDecision(allowed));
+        };
     }
 
     public static Converter<Jwt, Mono<AbstractAuthenticationToken>> authenticationConverter() {

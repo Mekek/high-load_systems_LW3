@@ -6,6 +6,7 @@ import static org.mockito.Mockito.when;
 
 import ifmo.poster.contracts.enums.OrderStatus;
 import ifmo.poster.contracts.enums.Role;
+import ifmo.poster.contracts.user.UserDto;
 import ifmo.poster.order.dto.CreateOrderItemRequest;
 import ifmo.poster.order.dto.CreateOrderRequest;
 import ifmo.poster.order.dto.OrderResponse;
@@ -19,6 +20,7 @@ import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
 import org.springframework.data.domain.PageImpl;
 import org.springframework.security.access.AccessDeniedException;
+import reactor.core.publisher.Mono;
 import reactor.test.StepVerifier;
 
 @ExtendWith(MockitoExtension.class)
@@ -90,6 +92,23 @@ class OrderAuthorizationTest {
                 .verifyComplete();
 
         verify(persistenceService).findAll(null, 0, 20);
+    }
+
+    @Test
+    void lockedOrDisabledUserCannotCreateOrder() {
+        var request = new CreateOrderRequest(
+                1L,
+                List.of(new CreateOrderItemRequest(10L, 20L, 1))
+        );
+        when(userClientService.getById(1L)).thenReturn(
+                Mono.just(new UserDto(1L, "user-1", "u@e.com", Role.USER, true, true))
+        );
+
+        StepVerifier.create(orderService.create(request, user(1L)))
+                .expectError(AccessDeniedException.class)
+                .verify();
+
+        verifyNoInteractions(eventClientService, persistenceService);
     }
 
     private AuthenticatedUser user(Long id) {

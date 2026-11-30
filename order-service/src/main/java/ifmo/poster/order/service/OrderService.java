@@ -37,7 +37,14 @@ public class OrderService {
             return Mono.error(new AccessDeniedException("Нельзя создать заказ для другого пользователя"));
         }
         return userClientService.getById(request.userId())
-                .then(reserveAll(request.items()))
+                .flatMap(user -> {
+                    if (!user.isActive()) {
+                        return Mono.error(new AccessDeniedException(
+                                "Учётная запись пользователя отключена или заблокирована"
+                        ));
+                    }
+                    return reserveAll(request.items());
+                })
                 .flatMap(reservations -> blocking(() -> persistenceService.createPendingOrder(request, reservations))
                         .onErrorResume(error -> compensate(reservations).then(Mono.error(error))));
     }

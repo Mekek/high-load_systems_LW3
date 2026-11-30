@@ -13,6 +13,7 @@ import jakarta.validation.Valid;
 import java.util.List;
 import lombok.RequiredArgsConstructor;
 import org.springframework.http.HttpStatus;
+import org.springframework.security.access.prepost.PostAuthorize;
 import org.springframework.security.access.prepost.PreAuthorize;
 import org.springframework.security.core.annotation.AuthenticationPrincipal;
 import org.springframework.security.oauth2.jwt.Jwt;
@@ -37,14 +38,14 @@ public class EventController {
 
     @PostMapping
     @ResponseStatus(HttpStatus.CREATED)
-    @PreAuthorize("hasAnyRole('ADMIN', 'SUPERVISOR')")
+    @PreAuthorize("@accessGuard.canManageCatalog(authentication)")
     public Mono<EventResponse> create(@Valid @RequestBody CreateEventRequest request) {
         return eventService.create(request);
     }
 
     @PostMapping("/bulk")
     @ResponseStatus(HttpStatus.CREATED)
-    @PreAuthorize("hasAnyRole('ADMIN', 'SUPERVISOR')")
+    @PreAuthorize("@accessGuard.canManageCatalog(authentication)")
     public Mono<List<EventResponse>> createBulk(@Valid @RequestBody BulkCreateEventsRequest request) {
         return eventService.createBulk(request.events());
     }
@@ -57,6 +58,7 @@ public class EventController {
     }
 
     @GetMapping("/{id}")
+    @PostAuthorize("@accessGuard.canViewEvent(returnObject.status(), authentication)")
     public Mono<EventResponse> getById(
             @PathVariable Long id,
             @AuthenticationPrincipal Jwt jwt
@@ -68,6 +70,7 @@ public class EventController {
      * Infinite scroll without total count: cursor by {@code afterId}.
      */
     @GetMapping
+    @PreAuthorize("@accessGuard.canFilterEventStatus(#status, authentication)")
     public Mono<List<EventResponse>> findAll(
             @RequestParam(defaultValue = "0") Long afterId,
             @RequestParam(defaultValue = "" + Pagination.DEFAULT_PAGE_SIZE) int limit,
@@ -78,7 +81,7 @@ public class EventController {
     }
 
     @PutMapping("/{id}")
-    @PreAuthorize("hasAnyRole('ADMIN', 'SUPERVISOR')")
+    @PreAuthorize("@accessGuard.canManageCatalog(authentication)")
     public Mono<EventResponse> update(
             @PathVariable Long id,
             @Valid @RequestBody UpdateEventRequest request
@@ -87,7 +90,7 @@ public class EventController {
     }
 
     @PutMapping("/{id}/moderation")
-    @PreAuthorize("hasAnyRole('CENSOR', 'SUPERVISOR')")
+    @PreAuthorize("@accessGuard.canModerate(authentication)")
     public Mono<EventResponse> moderate(
             @PathVariable Long id,
             @Valid @RequestBody ModerateEventRequest request
@@ -97,7 +100,7 @@ public class EventController {
 
     @DeleteMapping("/{id}")
     @ResponseStatus(HttpStatus.NO_CONTENT)
-    @PreAuthorize("hasAnyRole('ADMIN', 'SUPERVISOR')")
+    @PreAuthorize("@accessGuard.canManageCatalog(authentication)")
     public Mono<Void> delete(@PathVariable Long id) {
         return eventService.delete(id);
     }

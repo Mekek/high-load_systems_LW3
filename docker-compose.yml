@@ -100,6 +100,7 @@ services:
       JWT_PRIVATE_KEY: ${JWT_PRIVATE_KEY:-}
       JWT_EXPIRATION_SECONDS: ${JWT_EXPIRATION_SECONDS:-3600}
       JWT_REFRESH_EXPIRATION_SECONDS: ${JWT_REFRESH_EXPIRATION_SECONDS:-604800}
+      INTERNAL_AUTH_TOKEN: ${INTERNAL_AUTH_TOKEN:-poster-internal-dev-token}
       JAVA_OPTS: "-Xmx512m"
     depends_on:
       postgres:
@@ -129,6 +130,7 @@ services:
       DB_ADMIN: ${DB_ADMIN}
       ADMIN_PASSWORD: ${ADMIN_PASSWORD}
       JWT_JWK_SET_URI: ${JWT_JWK_SET_URI:-http://user-service:8081/.well-known/jwks.json}
+      INTERNAL_AUTH_TOKEN: ${INTERNAL_AUTH_TOKEN:-poster-internal-dev-token}
       JAVA_OPTS: "-Xmx512m"
     depends_on:
       postgres:
@@ -160,6 +162,7 @@ services:
       DB_ADMIN: ${DB_ADMIN}
       ADMIN_PASSWORD: ${ADMIN_PASSWORD}
       JWT_JWK_SET_URI: ${JWT_JWK_SET_URI:-http://user-service:8081/.well-known/jwks.json}
+      INTERNAL_AUTH_TOKEN: ${INTERNAL_AUTH_TOKEN:-poster-internal-dev-token}
       JAVA_OPTS: "-Xmx512m"
     depends_on:
       postgres:

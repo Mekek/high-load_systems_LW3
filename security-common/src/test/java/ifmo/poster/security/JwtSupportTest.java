@@ -4,13 +4,17 @@ import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 import com.nimbusds.jose.jwk.RSAKey;
+import ifmo.poster.contracts.enums.EventStatus;
 import ifmo.poster.contracts.enums.Role;
 import java.time.Duration;
 import java.time.Instant;
+import java.util.List;
 import java.util.Map;
 import org.junit.jupiter.api.Test;
+import org.springframework.security.core.authority.SimpleGrantedAuthority;
 import org.springframework.security.oauth2.jwt.Jwt;
 import org.springframework.security.oauth2.server.resource.InvalidBearerTokenException;
+import org.springframework.security.oauth2.server.resource.authentication.JwtAuthenticationToken;
 
 class JwtSupportTest {
 
@@ -72,6 +76,36 @@ class JwtSupportTest {
 
         assertThatThrownBy(() -> JwtSupport.authenticationConverter().convert(broken).block())
                 .isInstanceOf(InvalidBearerTokenException.class);
+    }
+
+    @Test
+    void accessGuardEvaluatesOwnershipRolesAndEventVisibility() {
+        AccessGuard guard = new AccessGuard();
+        var userAuth = auth(10L, "user", Role.USER);
+        var adminAuth = auth(20L, "admin", Role.ADMIN);
+        var censorAuth = auth(30L, "censor", Role.CENSOR);
+        var supervisorAuth = auth(1L, "boss", Role.SUPERVISOR);
+
+        assertThat(guard.owns(10L, userAuth)).isTrue();
+        assertThat(guard.owns(99L, userAuth)).isFalse();
+        assertThat(guard.isSupervisorOrOwns(99L, supervisorAuth)).isTrue();
+        assertThat(guard.isSupervisorOrOwns(99L, userAuth)).isFalse();
+
+        assertThat(guard.canManageCatalog(adminAuth)).isTrue();
+        assertThat(guard.canManageCatalog(censorAuth)).isFalse();
+        assertThat(guard.canModerate(censorAuth)).isTrue();
+        assertThat(guard.canModerate(adminAuth)).isFalse();
+
+        assertThat(guard.canViewEvent(EventStatus.ACTIVE, userAuth)).isTrue();
+        assertThat(guard.canViewEvent(EventStatus.BLOCKED, userAuth)).isFalse();
+        assertThat(guard.canViewEvent(EventStatus.PENDING, censorAuth)).isTrue();
+        assertThat(guard.canFilterEventStatus(EventStatus.BLOCKED, userAuth)).isFalse();
+        assertThat(guard.canFilterEventStatus(EventStatus.ACTIVE, userAuth)).isTrue();
+    }
+
+    private static JwtAuthenticationToken auth(Long userId, String userName, Role role) {
+        Jwt token = jwt(Map.of("sub", userName, "userId", userId, "role", role.name(), "type", "access"));
+        return new JwtAuthenticationToken(token, List.of(new SimpleGrantedAuthority("ROLE_" + role.name())), userName);
     }
 
     private static Jwt jwt(Map<String, Object> claims) {
