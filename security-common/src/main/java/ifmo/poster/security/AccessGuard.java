@@ -36,6 +36,25 @@ public class AccessGuard {
         return actor != null && (actor.canViewAllEvents() || status == null || status == EventStatus.ACTIVE);
     }
 
+    public boolean canParticipateInEvents(Authentication authentication) {
+        AuthenticatedUser actor = resolveActor(authentication);
+        return actor != null && actor.canParticipateInEvents();
+    }
+
+    public boolean canManageParticipantRecord(Long userId, Authentication authentication) {
+        AuthenticatedUser actor = resolveActor(authentication);
+        return actor != null
+                && actor.canParticipateInEvents()
+                && (actor.isSupervisor() || actor.owns(userId));
+    }
+
+    public boolean canFilterParticipantRecords(Long userId, Authentication authentication) {
+        AuthenticatedUser actor = resolveActor(authentication);
+        return actor != null
+                && actor.canParticipateInEvents()
+                && (actor.isSupervisor() || userId == null || actor.owns(userId));
+    }
+
     private static AuthenticatedUser resolveActor(Authentication authentication) {
         if (!(authentication instanceof JwtAuthenticationToken jwtAuthentication)) {
             return null;

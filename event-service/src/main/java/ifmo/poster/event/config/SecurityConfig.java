@@ -62,9 +62,9 @@ public class SecurityConfig {
                         .hasAnyRole("ADMIN", "SUPERVISOR")
                         .pathMatchers(HttpMethod.GET, "/api/events/**", "/api/tags/**", "/api/ticket-types/**")
                         .authenticated()
-                        .pathMatchers(HttpMethod.POST, "/api/registrations", "/api/ticket-waitlist")
+                        .pathMatchers("/api/registrations", "/api/registrations/**",
+                                "/api/ticket-waitlist", "/api/ticket-waitlist/**")
                         .hasAnyRole("USER", "SUPERVISOR")
-                        .pathMatchers("/api/registrations/**", "/api/ticket-waitlist/**").authenticated()
                         .anyExchange().authenticated())
                 .exceptionHandling(errors -> errors
                         .authenticationEntryPoint(SecurityErrorHandlers.authenticationEntryPoint())

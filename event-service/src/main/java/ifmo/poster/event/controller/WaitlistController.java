@@ -38,18 +38,20 @@ public class WaitlistController {
 
     @PostMapping
     @ResponseStatus(HttpStatus.CREATED)
-    @PreAuthorize("hasAnyRole('USER', 'SUPERVISOR') and @accessGuard.isSupervisorOrOwns(#request.userId(), authentication)")
+    @PreAuthorize("@accessGuard.canManageParticipantRecord(#request.userId(), authentication)")
     public Mono<WaitlistResponse> create(@Valid @RequestBody CreateWaitlistRequest request) {
         return waitlistService.create(request);
     }
 
     @GetMapping("/{id}")
-    @PostAuthorize("@accessGuard.isSupervisorOrOwns(returnObject.userId(), authentication)")
+    @PreAuthorize("@accessGuard.canParticipateInEvents(authentication)")
+    @PostAuthorize("@accessGuard.canManageParticipantRecord(returnObject.userId(), authentication)")
     public Mono<WaitlistResponse> getById(@PathVariable Long id) {
         return waitlistService.getById(id);
     }
 
     @GetMapping
+    @PreAuthorize("@accessGuard.canFilterParticipantRecords(#userId, authentication)")
     public Mono<List<WaitlistResponse>> findAll(
             @RequestParam(required = false) Long eventId,
             @RequestParam(required = false) Long userId,
@@ -67,6 +69,7 @@ public class WaitlistController {
     }
 
     @PutMapping("/{id}")
+    @PreAuthorize("@accessGuard.canParticipateInEvents(authentication)")
     public Mono<WaitlistResponse> update(
             @PathVariable Long id,
             @Valid @RequestBody UpdateWaitlistRequest request,
@@ -75,11 +78,12 @@ public class WaitlistController {
         AuthenticatedUser actor = JwtSupport.authenticatedUser(jwt);
         return waitlistService.getById(id)
                 .map(body -> requireOwnerOrSupervisor(body, actor))
-                .flatMap(ignored -> waitlistService.update(id, request));
+                .flatMap(ignored -> waitlistService.update(id, request, actor));
     }
 
     @DeleteMapping("/{id}")
     @ResponseStatus(HttpStatus.NO_CONTENT)
+    @PreAuthorize("@accessGuard.canParticipateInEvents(authentication)")
     public Mono<Void> delete(
             @PathVariable Long id,
             @AuthenticationPrincipal Jwt jwt

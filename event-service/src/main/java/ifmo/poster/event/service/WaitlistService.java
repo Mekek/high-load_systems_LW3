@@ -1,5 +1,6 @@
 package ifmo.poster.event.service;
 
+import ifmo.poster.contracts.enums.EventStatus;
 import ifmo.poster.contracts.enums.WaitlistStatus;
 import ifmo.poster.contracts.exception.ConflictException;
 import ifmo.poster.contracts.exception.ResourceNotFoundException;
@@ -10,6 +11,7 @@ import ifmo.poster.event.dto.WaitlistResponse;
 import ifmo.poster.event.entity.TicketWaitlist;
 import ifmo.poster.event.mapper.WaitlistMapper;
 import ifmo.poster.event.repository.TicketWaitlistRepository;
+import ifmo.poster.security.AuthenticatedUser;
 import jakarta.validation.ConstraintViolation;
 import jakarta.validation.ConstraintViolationException;
 import jakarta.validation.Validator;
@@ -17,6 +19,7 @@ import java.util.List;
 import java.util.Set;
 import java.util.stream.Collectors;
 import lombok.RequiredArgsConstructor;
+import org.springframework.security.access.AccessDeniedException;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.reactive.TransactionalOperator;
 import reactor.core.publisher.Mono;
@@ -34,6 +37,14 @@ public class WaitlistService {
 
     public Mono<WaitlistResponse> create(CreateWaitlistRequest request) {
         Mono<WaitlistResponse> pipeline = eventService.requireEvent(request.eventId())
+                .flatMap(event -> {
+                    if (event.getStatus() != EventStatus.ACTIVE) {
+                        return Mono.error(new ConflictException(
+                                "Регистрация невозможна, так как событие не активно: eventId=" + request.eventId()
+                        ));
+                    }
+                    return Mono.just(event);
+                })
                 .then(ticketTypeService.requireTicketType(request.ticketTypeId()))
                 .then(waitlistRepository.findByUserIdAndEventIdAndTicketTypeIdAndStatus(
                         request.userId(),
@@ -70,12 +81,20 @@ public class WaitlistService {
         return Mono.zip(items, total);
     }
 
-    public Mono<WaitlistResponse> update(Long id, UpdateWaitlistRequest request) {
+    public Mono<WaitlistResponse> update(Long id, UpdateWaitlistRequest request, AuthenticatedUser actor) {
         return requireWaitlist(id)
                 .flatMap(waitlist -> {
+                    if (!actor.isSupervisor() && !actor.owns(waitlist.getUserId())) {
+                        return Mono.error(new AccessDeniedException("Нельзя управлять чужим листом ожидания"));
+                    }
+                    if (!actor.isSupervisor() && request.status() != WaitlistStatus.CANCELLED) {
+                        return Mono.error(new AccessDeniedException(
+                                "Пользователь может изменить статус заявки только на CANCELLED"
+                        ));
+                    }
                     WaitlistMapper.updateEntity(waitlist, request);
-                    validateOrThrow(waitlist); 
-                    
+                    validateOrThrow(waitlist);
+
                     return waitlistRepository.save(waitlist);
                 })
                 .flatMap(saved -> Mono.just(WaitlistMapper.toResponse(saved)));

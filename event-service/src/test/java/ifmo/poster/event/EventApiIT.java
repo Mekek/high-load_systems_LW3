@@ -714,6 +714,261 @@ class EventApiIT {
                 .expectStatus().isUnauthorized();
     }
 
+    @Test
+    void inactiveEventsRejectRegistrationsWaitlistAndReservations() {
+        Long pendingEventId = createEvent("Pending Reg Block", EventStatus.PENDING, List.of());
+        Long blockedEventId = createEvent("Blocked Reg Block", EventStatus.BLOCKED, List.of());
+        Long ticketTypeId = ticketTypeIdByName("STANDARD");
+        WebTestClient userClient = clientWithRole(50L, "ordinary_user", Role.USER);
+        WebTestClient censorClient = clientWithRole(52L, "event_censor", Role.CENSOR);
+
+        userClient.get()
+                .uri("/api/events/{eventId}/seats", pendingEventId)
+                .exchange()
+                .expectStatus().isForbidden();
+
+        userClient.get()
+                .uri(uriBuilder -> uriBuilder
+                        .path("/api/events")
+                        .queryParam("status", EventStatus.PENDING.name())
+                        .build())
+                .exchange()
+                .expectStatus().isForbidden();
+
+        for (Long inactiveId : List.of(pendingEventId, blockedEventId)) {
+            userClient.post()
+                    .uri("/api/registrations")
+                    .contentType(MediaType.APPLICATION_JSON)
+                    .bodyValue(Map.of(
+                            "userId", 50,
+                            "eventId", inactiveId,
+                            "status", "CONFIRMED"
+                    ))
+                    .exchange()
+                    .expectStatus().isEqualTo(409);
+
+            userClient.post()
+                    .uri("/api/ticket-waitlist")
+                    .contentType(MediaType.APPLICATION_JSON)
+                    .bodyValue(Map.of(
+                            "userId", 50,
+                            "eventId", inactiveId,
+                            "ticketTypeId", ticketTypeId,
+                            "status", "WAITING"
+                    ))
+                    .exchange()
+                    .expectStatus().isEqualTo(409);
+
+            webTestClient.post()
+                    .uri("/internal/events/reservations")
+                    .header(JwtSupport.INTERNAL_TOKEN_HEADER, "test-internal-token")
+                    .contentType(MediaType.APPLICATION_JSON)
+                    .bodyValue(Map.of(
+                            "eventId", inactiveId,
+                            "ticketTypeId", ticketTypeId,
+                            "quantity", 1
+                    ))
+                    .exchange()
+                    .expectStatus().isEqualTo(409);
+        }
+
+        censorClient.put()
+                .uri("/api/events/{id}/moderation", pendingEventId)
+                .contentType(MediaType.APPLICATION_JSON)
+                .bodyValue(Map.of("status", EventStatus.PENDING.name()))
+                .exchange()
+                .expectStatus().isEqualTo(409);
+
+        censorClient.put()
+                .uri("/api/events/{id}/moderation", pendingEventId)
+                .contentType(MediaType.APPLICATION_JSON)
+                .bodyValue(Map.of("status", EventStatus.BLOCKED.name()))
+                .exchange()
+                .expectStatus().isBadRequest();
+    }
+
+    @Test
+    @SuppressWarnings("unchecked")
+    void registrationsAndWaitlistEnforceRoleSeparationOwnershipAndStatusTransitions() {
+        Long activeEventId = createEvent("User Only Event", EventStatus.ACTIVE, List.of());
+        Long ticketTypeId = ticketTypeIdByName("STANDARD");
+        WebTestClient userClient = clientWithRole(50L, "ordinary_user", Role.USER);
+        WebTestClient otherUserClient = clientWithRole(999L, "other_user", Role.USER);
+        WebTestClient adminClient = clientWithRole(51L, "catalog_admin", Role.ADMIN);
+        WebTestClient censorClient = clientWithRole(52L, "event_censor", Role.CENSOR);
+
+        Map<String, Object> createdReg = userClient.post()
+                .uri("/api/registrations")
+                .contentType(MediaType.APPLICATION_JSON)
+                .bodyValue(Map.of("userId", 50, "eventId", activeEventId, "status", "CONFIRMED"))
+                .exchange()
+                .expectStatus().isCreated()
+                .expectBody(Map.class)
+                .returnResult()
+                .getResponseBody();
+        assertThat(createdReg).isNotNull();
+        Long registrationId = ((Number) createdReg.get("id")).longValue();
+
+        Map<String, Object> createdWaitlist = userClient.post()
+                .uri("/api/ticket-waitlist")
+                .contentType(MediaType.APPLICATION_JSON)
+                .bodyValue(Map.of(
+                        "userId", 50,
+                        "eventId", activeEventId,
+                        "ticketTypeId", ticketTypeId,
+                        "status", "WAITING"
+                ))
+                .exchange()
+                .expectStatus().isCreated()
+                .expectBody(Map.class)
+                .returnResult()
+                .getResponseBody();
+        assertThat(createdWaitlist).isNotNull();
+        Long waitlistId = ((Number) createdWaitlist.get("id")).longValue();
+
+        // ADMIN и CENSOR не имеют доступа ни к каким операциям registrations и ticket-waitlist
+        for (WebTestClient forbiddenRoleClient : List.of(adminClient, censorClient)) {
+            forbiddenRoleClient.get().uri("/api/registrations").exchange().expectStatus().isForbidden();
+            forbiddenRoleClient.get().uri("/api/registrations/{id}", registrationId).exchange().expectStatus().isForbidden();
+            forbiddenRoleClient.put()
+                    .uri("/api/registrations/{id}", registrationId)
+                    .contentType(MediaType.APPLICATION_JSON)
+                    .bodyValue(Map.of("status", "CANCELED"))
+                    .exchange()
+                    .expectStatus().isForbidden();
+            forbiddenRoleClient.delete().uri("/api/registrations/{id}", registrationId).exchange().expectStatus().isForbidden();
+
+            forbiddenRoleClient.post()
+                    .uri("/api/ticket-waitlist")
+                    .contentType(MediaType.APPLICATION_JSON)
+                    .bodyValue(Map.of(
+                            "userId", 51,
+                            "eventId", activeEventId,
+                            "ticketTypeId", ticketTypeId,
+                            "status", "WAITING"
+                    ))
+                    .exchange()
+                    .expectStatus().isForbidden();
+            forbiddenRoleClient.get().uri("/api/ticket-waitlist").exchange().expectStatus().isForbidden();
+            forbiddenRoleClient.get().uri("/api/ticket-waitlist/{id}", waitlistId).exchange().expectStatus().isForbidden();
+            forbiddenRoleClient.put()
+                    .uri("/api/ticket-waitlist/{id}", waitlistId)
+                    .contentType(MediaType.APPLICATION_JSON)
+                    .bodyValue(Map.of("status", "CANCELLED"))
+                    .exchange()
+                    .expectStatus().isForbidden();
+            forbiddenRoleClient.delete().uri("/api/ticket-waitlist/{id}", waitlistId).exchange().expectStatus().isForbidden();
+        }
+
+        // Чужой USER не может создавать, читать по фильтру/id, менять или удалять чужие записи
+        otherUserClient.post()
+                .uri("/api/registrations")
+                .contentType(MediaType.APPLICATION_JSON)
+                .bodyValue(Map.of("userId", 50, "eventId", activeEventId, "status", "CONFIRMED"))
+                .exchange()
+                .expectStatus().isForbidden();
+        otherUserClient.get()
+                .uri(uriBuilder -> uriBuilder.path("/api/registrations").queryParam("userId", 50).build())
+                .exchange()
+                .expectStatus().isForbidden();
+        otherUserClient.put()
+                .uri("/api/registrations/{id}", registrationId)
+                .contentType(MediaType.APPLICATION_JSON)
+                .bodyValue(Map.of("status", "CANCELED"))
+                .exchange()
+                .expectStatus().isForbidden();
+        otherUserClient.delete()
+                .uri("/api/registrations/{id}", registrationId)
+                .exchange()
+                .expectStatus().isForbidden();
+
+        otherUserClient.post()
+                .uri("/api/ticket-waitlist")
+                .contentType(MediaType.APPLICATION_JSON)
+                .bodyValue(Map.of(
+                        "userId", 50,
+                        "eventId", activeEventId,
+                        "ticketTypeId", ticketTypeId,
+                        "status", "WAITING"
+                ))
+                .exchange()
+                .expectStatus().isForbidden();
+        otherUserClient.get()
+                .uri(uriBuilder -> uriBuilder.path("/api/ticket-waitlist").queryParam("userId", 50).build())
+                .exchange()
+                .expectStatus().isForbidden();
+        otherUserClient.get()
+                .uri("/api/ticket-waitlist/{id}", waitlistId)
+                .exchange()
+                .expectStatus().isForbidden();
+        otherUserClient.put()
+                .uri("/api/ticket-waitlist/{id}", waitlistId)
+                .contentType(MediaType.APPLICATION_JSON)
+                .bodyValue(Map.of("status", "CANCELLED"))
+                .exchange()
+                .expectStatus().isForbidden();
+        otherUserClient.delete()
+                .uri("/api/ticket-waitlist/{id}", waitlistId)
+                .exchange()
+                .expectStatus().isForbidden();
+
+        // Владелец может смотреть свои списки и отменить заявку (CANCELLED), но не может поставить FULFILLED или WAITING
+        userClient.get().uri("/api/registrations").exchange().expectStatus().isOk();
+        userClient.get().uri("/api/ticket-waitlist").exchange().expectStatus().isOk();
+
+        userClient.put()
+                .uri("/api/ticket-waitlist/{id}", waitlistId)
+                .contentType(MediaType.APPLICATION_JSON)
+                .bodyValue(Map.of("status", "FULFILLED"))
+                .exchange()
+                .expectStatus().isForbidden();
+
+        userClient.put()
+                .uri("/api/ticket-waitlist/{id}", waitlistId)
+                .contentType(MediaType.APPLICATION_JSON)
+                .bodyValue(Map.of("status", "WAITING"))
+                .exchange()
+                .expectStatus().isForbidden();
+
+        userClient.put()
+                .uri("/api/ticket-waitlist/{id}", waitlistId)
+                .contentType(MediaType.APPLICATION_JSON)
+                .bodyValue(Map.of("status", "CANCELLED"))
+                .exchange()
+                .expectStatus().isOk()
+                .expectBody()
+                .jsonPath("$.status").isEqualTo("CANCELLED");
+
+        // SUPERVISOR может перевести заявку в FULFILLED и удалить её
+        webTestClient.put()
+                .uri("/api/ticket-waitlist/{id}", waitlistId)
+                .contentType(MediaType.APPLICATION_JSON)
+                .bodyValue(Map.of("status", "FULFILLED"))
+                .exchange()
+                .expectStatus().isOk()
+                .expectBody()
+                .jsonPath("$.status").isEqualTo("FULFILLED");
+
+        userClient.put()
+                .uri("/api/registrations/{id}", registrationId)
+                .contentType(MediaType.APPLICATION_JSON)
+                .bodyValue(Map.of("status", "CANCELED"))
+                .exchange()
+                .expectStatus().isOk()
+                .expectBody()
+                .jsonPath("$.status").isEqualTo("CANCELED");
+
+        userClient.delete()
+                .uri("/api/registrations/{id}", registrationId)
+                .exchange()
+                .expectStatus().isNoContent();
+
+        userClient.delete()
+                .uri("/api/ticket-waitlist/{id}", waitlistId)
+                .exchange()
+                .expectStatus().isNoContent();
+    }
+
     private static void registerUserStatus(
             Long id,
             String userName,

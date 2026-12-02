@@ -38,18 +38,20 @@ public class RegistrationController {
 
     @PostMapping
     @ResponseStatus(HttpStatus.CREATED)
-    @PreAuthorize("hasAnyRole('USER', 'SUPERVISOR') and @accessGuard.isSupervisorOrOwns(#request.userId(), authentication)")
+    @PreAuthorize("@accessGuard.canManageParticipantRecord(#request.userId(), authentication)")
     public Mono<RegistrationResponse> create(@Valid @RequestBody CreateRegistrationRequest request) {
         return registrationService.create(request);
     }
 
     @GetMapping("/{id}")
-    @PostAuthorize("@accessGuard.isSupervisorOrOwns(returnObject.userId(), authentication)")
+    @PreAuthorize("@accessGuard.canParticipateInEvents(authentication)")
+    @PostAuthorize("@accessGuard.canManageParticipantRecord(returnObject.userId(), authentication)")
     public Mono<RegistrationResponse> getById(@PathVariable Long id) {
         return registrationService.getById(id);
     }
 
     @GetMapping
+    @PreAuthorize("@accessGuard.canFilterParticipantRecords(#userId, authentication)")
     public Mono<List<RegistrationResponse>> findAll(
             @RequestParam(required = false) Long eventId,
             @RequestParam(required = false) Long userId,
@@ -67,6 +69,7 @@ public class RegistrationController {
     }
 
     @PutMapping("/{id}")
+    @PreAuthorize("@accessGuard.canParticipateInEvents(authentication)")
     public Mono<RegistrationResponse> update(
             @PathVariable Long id,
             @Valid @RequestBody UpdateRegistrationRequest request,
@@ -80,6 +83,7 @@ public class RegistrationController {
 
     @DeleteMapping("/{id}")
     @ResponseStatus(HttpStatus.NO_CONTENT)
+    @PreAuthorize("@accessGuard.canParticipateInEvents(authentication)")
     public Mono<Void> delete(
             @PathVariable Long id,
             @AuthenticationPrincipal Jwt jwt

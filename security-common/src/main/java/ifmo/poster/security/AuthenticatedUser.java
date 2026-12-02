@@ -27,6 +27,11 @@ public record AuthenticatedUser(Long id, String userName, Role role, long tokenV
         return role == Role.SUPERVISOR || role == Role.ADMIN || role == Role.CENSOR;
     }
 
+    /** Участие в событиях (регистрации и лист ожидания): только USER и SUPERVISOR. */
+    public boolean canParticipateInEvents() {
+        return role == Role.SUPERVISOR || role == Role.USER;
+    }
+
     public boolean owns(Long userId) {
         return id != null && id.equals(userId);
     }

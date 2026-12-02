@@ -124,6 +124,24 @@ class JwtSupportTest {
         assertThat(guard.canViewEvent(EventStatus.PENDING, censorAuth)).isTrue();
         assertThat(guard.canFilterEventStatus(EventStatus.BLOCKED, userAuth)).isFalse();
         assertThat(guard.canFilterEventStatus(EventStatus.ACTIVE, userAuth)).isTrue();
+
+        assertThat(guard.canParticipateInEvents(userAuth)).isTrue();
+        assertThat(guard.canParticipateInEvents(supervisorAuth)).isTrue();
+        assertThat(guard.canParticipateInEvents(adminAuth)).isFalse();
+        assertThat(guard.canParticipateInEvents(censorAuth)).isFalse();
+
+        assertThat(guard.canManageParticipantRecord(10L, userAuth)).isTrue();
+        assertThat(guard.canManageParticipantRecord(99L, userAuth)).isFalse();
+        assertThat(guard.canManageParticipantRecord(99L, supervisorAuth)).isTrue();
+        assertThat(guard.canManageParticipantRecord(20L, adminAuth)).isFalse();
+        assertThat(guard.canManageParticipantRecord(30L, censorAuth)).isFalse();
+
+        assertThat(guard.canFilterParticipantRecords(null, userAuth)).isTrue();
+        assertThat(guard.canFilterParticipantRecords(10L, userAuth)).isTrue();
+        assertThat(guard.canFilterParticipantRecords(99L, userAuth)).isFalse();
+        assertThat(guard.canFilterParticipantRecords(99L, supervisorAuth)).isTrue();
+        assertThat(guard.canFilterParticipantRecords(null, adminAuth)).isFalse();
+        assertThat(guard.canFilterParticipantRecords(null, censorAuth)).isFalse();
     }
 
     private static JwtAuthenticationToken auth(Long userId, String userName, Role role) {

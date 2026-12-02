@@ -1,5 +1,6 @@
 package ifmo.poster.event.service;
 
+import ifmo.poster.contracts.enums.EventStatus;
 import ifmo.poster.contracts.exception.ConflictException;
 import ifmo.poster.contracts.exception.ResourceNotFoundException;
 import ifmo.poster.contracts.support.Pagination;
@@ -32,6 +33,14 @@ public class RegistrationService {
 
     public Mono<RegistrationResponse> create(CreateRegistrationRequest request) {
         Mono<RegistrationResponse> pipeline = eventService.requireEvent(request.eventId())
+                .flatMap(event -> {
+                    if (event.getStatus() != EventStatus.ACTIVE) {
+                        return Mono.error(new ConflictException(
+                                "Регистрация невозможна, так как событие не активно: eventId=" + request.eventId()
+                        ));
+                    }
+                    return Mono.just(event);
+                })
                 .then(registrationRepository.existsByUserIdAndEventId(request.userId(), request.eventId()))
                 .flatMap(exists -> {
                     if (Boolean.TRUE.equals(exists)) {
