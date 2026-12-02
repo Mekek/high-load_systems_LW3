@@ -47,7 +47,8 @@ public final class UserMapper {
                 user.getEmail(),
                 user.getRole(),
                 user.isEnabled(),
-                user.isLocked()
+                user.isLocked(),
+                user.getTokenVersion()
         );
     }
 

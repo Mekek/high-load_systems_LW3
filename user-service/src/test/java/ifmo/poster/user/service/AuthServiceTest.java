@@ -161,6 +161,22 @@ class AuthServiceTest {
                 .hasMessage("Учётная запись заблокирована");
     }
 
+    @Test
+    void rejectsRevokedRefreshTokenWhenTokenVersionChanged() {
+        User user = user("alice", "Correct123!");
+        user.incrementTokenVersion();
+        String staleRefreshJwt = JwtSupport.encodeRefresh(
+                rsaKey,
+                new AuthenticatedUser(1L, "alice", Role.USER, 0L),
+                Duration.ofDays(1)
+        );
+        when(userDetailsService.loadUserByUsername("alice")).thenReturn(new PosterUserDetails(user));
+
+        assertThatThrownBy(() -> authService.refresh(new RefreshTokenRequest(staleRefreshJwt)).block())
+                .isInstanceOf(AuthenticationFailedException.class)
+                .hasMessage("Токен отозван, выполните вход повторно");
+    }
+
     private User user(String userName, String rawPassword) {
         User user = new User();
         user.setId(1L);

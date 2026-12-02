@@ -24,5 +24,6 @@ openapi:
 security:
   internal:
     token: test-internal-token
+    user-status-check-enabled: true
   jwt:
     jwk-set-uri: http://localhost:8081/.well-known/jwks.json

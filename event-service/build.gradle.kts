@@ -37,4 +37,5 @@ dependencies {
     testImplementation("org.testcontainers:testcontainers-postgresql")
     testImplementation("org.testcontainers:testcontainers-r2dbc")
     testImplementation("org.testcontainers:testcontainers-junit-jupiter")
+    testImplementation("com.squareup.okhttp3:mockwebserver")
 }

@@ -14,6 +14,7 @@ import java.util.List;
 import java.util.Map;
 import java.util.UUID;
 import java.util.concurrent.TimeUnit;
+import okhttp3.mockwebserver.Dispatcher;
 import okhttp3.mockwebserver.MockResponse;
 import okhttp3.mockwebserver.MockWebServer;
 import okhttp3.mockwebserver.RecordedRequest;
@@ -63,7 +64,22 @@ class OrderFeignContractIT {
         userService.start();
         eventService.start();
         jwksServer.start();
-        jwksServer.enqueue(jsonResponse(200, new JWKSet(TEST_RSA_KEY).toPublicJWKSet().toString()));
+        String jwksJson = new JWKSet(TEST_RSA_KEY).toPublicJWKSet().toString();
+        jwksServer.setDispatcher(new Dispatcher() {
+            @Override
+            public MockResponse dispatch(RecordedRequest request) {
+                if ("/.well-known/jwks.json".equals(request.getPath())) {
+                    return jsonResponse(200, jwksJson);
+                }
+                if ("/internal/users/1".equals(request.getPath())
+                        && "test-internal-token".equals(request.getHeader(JwtSupport.INTERNAL_TOKEN_HEADER))) {
+                    return jsonResponse(200, """
+                            {"id":1,"userName":"test-supervisor","email":"sup@example.com","role":"SUPERVISOR","enabled":true,"locked":false,"tokenVersion":0}
+                            """);
+                }
+                return new MockResponse().setResponseCode(404);
+            }
+        });
     }
 
     @AfterAll
@@ -79,6 +95,7 @@ class OrderFeignContractIT {
         registry.add("clients.user-service.url", () -> userService.url("/").toString().replaceAll("/$", ""));
         registry.add("clients.event-service.url", () -> eventService.url("/").toString().replaceAll("/$", ""));
         registry.add("security.jwt.jwk-set-uri", () -> jwksServer.url("/.well-known/jwks.json").toString());
+        registry.add("security.internal.user-service-url", () -> jwksServer.url("/").toString().replaceAll("/$", ""));
     }
 
     @Autowired
@@ -170,6 +187,18 @@ class OrderFeignContractIT {
         assertThat(reserve.getHeader(JwtSupport.INTERNAL_TOKEN_HEADER)).isEqualTo("test-internal-token");
         assertThat(reserve.getBody().readUtf8()).contains("\"eventId\":10").contains("\"quantity\":2");
 
+        userService.enqueue(jsonResponse(200, """
+                {
+                  "id": 1,
+                  "userName": "buyer01",
+                  "email": "buyer@example.com",
+                  "role": "USER",
+                  "enabled": true,
+                  "locked": false,
+                  "tokenVersion": 0
+                }
+                """));
+
         webTestClient.put()
                 .uri("/api/orders/{id}/status", orderId)
                 .contentType(MediaType.APPLICATION_JSON)
@@ -178,6 +207,12 @@ class OrderFeignContractIT {
                 .expectStatus().isOk()
                 .expectBody()
                 .jsonPath("$.status").isEqualTo("CANCELLED");
+
+        RecordedRequest cancelUserCheck = userService.takeRequest(5, TimeUnit.SECONDS);
+        assertThat(cancelUserCheck).isNotNull();
+        assertThat(cancelUserCheck.getMethod()).isEqualTo("GET");
+        assertThat(cancelUserCheck.getPath()).isEqualTo("/internal/users/1");
+        assertThat(cancelUserCheck.getHeader(JwtSupport.INTERNAL_TOKEN_HEADER)).isEqualTo("test-internal-token");
 
         RecordedRequest cancel = eventService.takeRequest(5, TimeUnit.SECONDS);
         assertThat(cancel).isNotNull();

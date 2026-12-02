@@ -96,6 +96,9 @@ public class AuthService {
         if (!refreshUser.owns(domainUser.getId())) {
             throw new AuthenticationFailedException("Недействительный или просроченный refresh-токен");
         }
+        if (domainUser.getTokenVersion() != refreshUser.tokenVersion()) {
+            throw new AuthenticationFailedException("Токен отозван, выполните вход повторно");
+        }
         if (!domainUser.isEnabled()) {
             throw new AuthenticationFailedException("Учётная запись отключена");
         }

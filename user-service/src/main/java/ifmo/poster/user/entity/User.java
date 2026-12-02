@@ -52,4 +52,11 @@ public class User {
 
     @Column(name = "locked", nullable = false)
     private boolean locked = false;
+
+    @Column(name = "token_version", nullable = false)
+    private long tokenVersion = 0L;
+
+    public void incrementTokenVersion() {
+        this.tokenVersion++;
+    }
 }

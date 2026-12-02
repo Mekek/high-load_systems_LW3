@@ -6,6 +6,7 @@ import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import com.nimbusds.jose.jwk.RSAKey;
 import ifmo.poster.contracts.enums.EventStatus;
 import ifmo.poster.contracts.enums.Role;
+import ifmo.poster.contracts.user.UserDto;
 import java.time.Duration;
 import java.time.Instant;
 import java.util.List;
@@ -75,6 +76,28 @@ class JwtSupportTest {
         Jwt broken = jwt(Map.of("sub", "alice", "userId", 1L, "role", "UNKNOWN", "type", "access"));
 
         assertThatThrownBy(() -> JwtSupport.authenticationConverter().convert(broken).block())
+                .isInstanceOf(InvalidBearerTokenException.class);
+    }
+
+    @Test
+    void validateActiveUserRejectsDeletedDisabledLockedRoleMismatchAndVersionMismatch() {
+        AuthenticatedUser actor = new AuthenticatedUser(10L, "alice", Role.USER, 2L);
+
+        JwtSupport.validateActiveUser(actor, new UserDto(10L, "alice", "a@b.c", Role.USER, true, false, 2L));
+
+        assertThatThrownBy(() -> JwtSupport.validateActiveUser(actor, null))
+                .isInstanceOf(InvalidBearerTokenException.class);
+        assertThatThrownBy(() -> JwtSupport.validateActiveUser(
+                actor, new UserDto(10L, "alice", "a@b.c", Role.USER, false, false, 2L)))
+                .isInstanceOf(InvalidBearerTokenException.class);
+        assertThatThrownBy(() -> JwtSupport.validateActiveUser(
+                actor, new UserDto(10L, "alice", "a@b.c", Role.USER, true, true, 2L)))
+                .isInstanceOf(InvalidBearerTokenException.class);
+        assertThatThrownBy(() -> JwtSupport.validateActiveUser(
+                actor, new UserDto(10L, "alice", "a@b.c", Role.ADMIN, true, false, 2L)))
+                .isInstanceOf(InvalidBearerTokenException.class);
+        assertThatThrownBy(() -> JwtSupport.validateActiveUser(
+                actor, new UserDto(10L, "alice", "a@b.c", Role.USER, true, false, 3L)))
                 .isInstanceOf(InvalidBearerTokenException.class);
     }
 

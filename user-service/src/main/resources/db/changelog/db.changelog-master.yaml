@@ -13,3 +13,5 @@ databaseChangeLog:
       file: db/changelog/006-rename-superuser-to-admin.yaml
   - include:
       file: db/changelog/007-add-user-status-flags.yaml
+  - include:
+      file: db/changelog/008-add-token-version.yaml

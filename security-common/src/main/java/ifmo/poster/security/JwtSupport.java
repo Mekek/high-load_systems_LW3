@@ -7,6 +7,7 @@ import com.nimbusds.jose.jwk.KeyUse;
 import com.nimbusds.jose.jwk.RSAKey;
 import com.nimbusds.jose.jwk.source.ImmutableJWKSet;
 import ifmo.poster.contracts.enums.Role;
+import ifmo.poster.contracts.user.UserDto;
 import java.nio.charset.StandardCharsets;
 import java.security.KeyFactory;
 import java.security.KeyPair;
@@ -23,6 +24,7 @@ import java.time.Instant;
 import java.util.Base64;
 import java.util.List;
 import java.util.UUID;
+import java.util.function.Function;
 import org.springframework.core.convert.converter.Converter;
 import org.springframework.security.authentication.AbstractAuthenticationToken;
 import org.springframework.security.authorization.AuthorizationDecision;
@@ -48,6 +50,7 @@ public final class JwtSupport {
     public static final String TOKEN_TYPE_CLAIM = "type";
     public static final String TOKEN_TYPE_ACCESS = "access";
     public static final String TOKEN_TYPE_REFRESH = "refresh";
+    public static final String TOKEN_VERSION_CLAIM = "ver";
     public static final String INTERNAL_TOKEN_HEADER = "X-Internal-Token";
 
     private JwtSupport() {
@@ -163,15 +166,43 @@ public final class JwtSupport {
     }
 
     public static Converter<Jwt, Mono<AbstractAuthenticationToken>> authenticationConverter() {
+        return authenticationConverter(user -> Mono.empty());
+    }
+
+    public static Converter<Jwt, Mono<AbstractAuthenticationToken>> authenticationConverter(
+            Function<AuthenticatedUser, Mono<Void>> activeUserValidator
+    ) {
         return jwt -> {
+            AuthenticatedUser user;
             try {
-                AuthenticatedUser user = authenticatedUser(jwt);
-                var authorities = List.of(new SimpleGrantedAuthority("ROLE_" + user.role().name()));
-                return Mono.just(new JwtAuthenticationToken(jwt, authorities, user.userName()));
+                user = authenticatedUser(jwt);
             } catch (InvalidBearerTokenException ex) {
                 return Mono.error(ex);
             }
+            return activeUserValidator.apply(user)
+                    .then(Mono.fromSupplier(() -> {
+                        var authorities = List.of(new SimpleGrantedAuthority("ROLE_" + user.role().name()));
+                        return new JwtAuthenticationToken(jwt, authorities, user.userName());
+                    }));
         };
+    }
+
+    public static void validateActiveUser(AuthenticatedUser actor, UserDto current) {
+        if (current == null) {
+            throw new InvalidBearerTokenException("Учётная запись не найдена или удалена");
+        }
+        if (!Boolean.TRUE.equals(current.enabled())) {
+            throw new InvalidBearerTokenException("Учётная запись отключена");
+        }
+        if (Boolean.TRUE.equals(current.locked())) {
+            throw new InvalidBearerTokenException("Учётная запись заблокирована");
+        }
+        if (current.role() != actor.role()) {
+            throw new InvalidBearerTokenException("Роль пользователя изменилась, выполните вход повторно");
+        }
+        if (current.resolvedTokenVersion() != actor.tokenVersion()) {
+            throw new InvalidBearerTokenException("Токен отозван, выполните вход повторно");
+        }
     }
 
     public static AuthenticatedUser authenticatedUser(Jwt jwt) {
@@ -215,7 +246,12 @@ public final class JwtSupport {
         } catch (IllegalArgumentException ex) {
             throw new InvalidBearerTokenException("Неизвестная роль в JWT: " + rawRole, ex);
         }
-        return new AuthenticatedUser(rawId.longValue(), subject, role);
+        Number rawVersion = jwt.getClaim(TOKEN_VERSION_CLAIM);
+        long tokenVersion = rawVersion == null ? 0L : rawVersion.longValue();
+        if (tokenVersion < 0) {
+            throw new InvalidBearerTokenException("Некорректная версия JWT");
+        }
+        return new AuthenticatedUser(rawId.longValue(), subject, role, tokenVersion);
     }
 
     public static String encode(
@@ -250,6 +286,7 @@ public final class JwtSupport {
                 .claim("userId", user.id())
                 .claim("role", user.role().name())
                 .claim(TOKEN_TYPE_CLAIM, tokenType)
+                .claim(TOKEN_VERSION_CLAIM, user.tokenVersion())
                 .build();
         JwsHeader header = JwsHeader.with(SignatureAlgorithm.RS256)
                 .keyId(rsaKey.getKeyID())

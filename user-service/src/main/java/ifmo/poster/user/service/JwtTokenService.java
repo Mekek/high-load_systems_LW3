@@ -51,6 +51,7 @@ public class JwtTokenService {
                 .claim("userId", user.getId())
                 .claim("role", user.getRole().name())
                 .claim(JwtSupport.TOKEN_TYPE_CLAIM, tokenType)
+                .claim(JwtSupport.TOKEN_VERSION_CLAIM, user.getTokenVersion())
                 .build();
         JwsHeader header = JwsHeader.with(SignatureAlgorithm.RS256)
                 .keyId(rsaKey.getKeyID())

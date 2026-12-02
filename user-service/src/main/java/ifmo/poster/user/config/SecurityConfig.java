@@ -5,9 +5,12 @@ import com.nimbusds.jose.jwk.RSAKey;
 import com.nimbusds.jose.jwk.source.ImmutableJWKSet;
 import com.nimbusds.jose.jwk.source.JWKSource;
 import com.nimbusds.jose.proc.SecurityContext;
+import ifmo.poster.contracts.user.UserDto;
 import ifmo.poster.security.AccessGuard;
 import ifmo.poster.security.JwtSupport;
 import ifmo.poster.security.SecurityErrorHandlers;
+import ifmo.poster.user.mapper.UserMapper;
+import ifmo.poster.user.repository.UserRepository;
 import java.security.interfaces.RSAPublicKey;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.context.annotation.Bean;
@@ -27,6 +30,8 @@ import org.springframework.security.oauth2.jwt.NimbusJwtEncoder;
 import org.springframework.security.oauth2.jwt.ReactiveJwtDecoder;
 import org.springframework.security.web.server.SecurityWebFilterChain;
 import org.springframework.security.web.server.context.NoOpServerSecurityContextRepository;
+import reactor.core.publisher.Mono;
+import reactor.core.scheduler.Schedulers;
 
 @Configuration
 @EnableWebFluxSecurity
@@ -36,6 +41,7 @@ public class SecurityConfig {
     @Bean
     SecurityWebFilterChain securityWebFilterChain(
             ServerHttpSecurity http,
+            UserRepository userRepository,
             @Value("${security.internal.token}") String internalToken
     ) {
         return http
@@ -66,7 +72,15 @@ public class SecurityConfig {
                         .authenticationEntryPoint(SecurityErrorHandlers.authenticationEntryPoint())
                         .accessDeniedHandler(SecurityErrorHandlers.accessDeniedHandler()))
                 .oauth2ResourceServer(resourceServer -> resourceServer
-                        .jwt(jwt -> jwt.jwtAuthenticationConverter(JwtSupport.authenticationConverter())))
+                        .jwt(jwt -> jwt.jwtAuthenticationConverter(JwtSupport.authenticationConverter(actor ->
+                                Mono.fromRunnable(() -> {
+                                            UserDto current = userRepository.findById(actor.id())
+                                                    .map(UserMapper::toContract)
+                                                    .orElse(null);
+                                            JwtSupport.validateActiveUser(actor, current);
+                                        })
+                                        .subscribeOn(Schedulers.boundedElastic())
+                                        .then()))))
                 .build();
     }
 

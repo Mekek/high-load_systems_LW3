@@ -14,6 +14,15 @@ import java.time.Duration;
 import ifmo.poster.contracts.enums.Role;
 import ifmo.poster.security.AuthenticatedUser;
 import ifmo.poster.security.JwtSupport;
+import java.io.IOException;
+import java.util.concurrent.ConcurrentHashMap;
+import java.util.concurrent.ConcurrentMap;
+import okhttp3.mockwebserver.Dispatcher;
+import okhttp3.mockwebserver.MockResponse;
+import okhttp3.mockwebserver.MockWebServer;
+import okhttp3.mockwebserver.RecordedRequest;
+import org.junit.jupiter.api.AfterAll;
+import org.junit.jupiter.api.BeforeAll;
 import org.springframework.http.HttpHeaders;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
@@ -40,6 +49,9 @@ import org.testcontainers.utility.DockerImageName;
 class EventApiIT {
 
     private static final RSAKey TEST_RSA_KEY = JwtSupport.generateRsaKey("event-test-key");
+    private static final ConcurrentMap<Long, String> USER_RESPONSES = new ConcurrentHashMap<>();
+
+    static MockWebServer userServiceServer;
 
     @Container
     @ServiceConnection
@@ -47,11 +59,47 @@ class EventApiIT {
             DockerImageName.parse(PostgresTestImage.resolve())
     );
 
+    @BeforeAll
+    static void startUserServiceServer() throws IOException {
+        userServiceServer = new MockWebServer();
+        userServiceServer.start();
+        userServiceServer.setDispatcher(new Dispatcher() {
+            @Override
+            public MockResponse dispatch(RecordedRequest request) {
+                if (!"test-internal-token".equals(request.getHeader(JwtSupport.INTERNAL_TOKEN_HEADER))) {
+                    return new MockResponse().setResponseCode(403);
+                }
+                String path = request.getPath();
+                if (path != null && path.startsWith("/internal/users/")) {
+                    long id = Long.parseLong(path.substring("/internal/users/".length()));
+                    String body = USER_RESPONSES.get(id);
+                    if (body == null) {
+                        return new MockResponse().setResponseCode(404);
+                    }
+                    return new MockResponse()
+                            .setResponseCode(200)
+                            .addHeader("Content-Type", "application/json")
+                            .setBody(body);
+                }
+                return new MockResponse().setResponseCode(404);
+            }
+        });
+    }
+
+    @AfterAll
+    static void stopUserServiceServer() throws IOException {
+        if (userServiceServer != null) {
+            userServiceServer.shutdown();
+        }
+    }
+
     @DynamicPropertySource
     static void registerJwtPublicKey(DynamicPropertyRegistry registry) {
         registry.add("security.jwt.jwk-set-uri", () -> "");
         registry.add("security.jwt.public-key",
                 () -> JwtSupport.encodePublicKeyPem(TEST_RSA_KEY));
+        registry.add("security.internal.user-service-url",
+                () -> userServiceServer.url("/").toString().replaceAll("/$", ""));
     }
 
     @Autowired
@@ -59,6 +107,13 @@ class EventApiIT {
 
     @BeforeEach
     void authorizeAsSupervisor() {
+        USER_RESPONSES.clear();
+        registerUserStatus(1L, "test-supervisor", Role.SUPERVISOR, true, false, 0L);
+        registerUserStatus(50L, "ordinary_user", Role.USER, true, false, 0L);
+        registerUserStatus(51L, "catalog_admin", Role.ADMIN, true, false, 0L);
+        registerUserStatus(52L, "event_censor", Role.CENSOR, true, false, 0L);
+        registerUserStatus(999L, "other_user", Role.USER, true, false, 0L);
+
         String token = JwtSupport.encode(
                 TEST_RSA_KEY,
                 new AuthenticatedUser(1L, "test-supervisor", Role.SUPERVISOR),
@@ -624,6 +679,52 @@ class EventApiIT {
                 ))
                 .exchange()
                 .expectStatus().isForbidden();
+    }
+
+    @Test
+    void rejectsAccessTokenWhenUserServiceReportsDeletedDisabledLockedOrRevoked() {
+        WebTestClient userClient = clientWithRole(50L, "ordinary_user", Role.USER);
+        userClient.get()
+                .uri("/api/events")
+                .exchange()
+                .expectStatus().isOk();
+
+        USER_RESPONSES.remove(50L);
+        userClient.get()
+                .uri("/api/events")
+                .exchange()
+                .expectStatus().isUnauthorized();
+
+        registerUserStatus(50L, "ordinary_user", Role.USER, false, false, 0L);
+        userClient.get()
+                .uri("/api/events")
+                .exchange()
+                .expectStatus().isUnauthorized();
+
+        registerUserStatus(50L, "ordinary_user", Role.USER, true, true, 0L);
+        userClient.get()
+                .uri("/api/events")
+                .exchange()
+                .expectStatus().isUnauthorized();
+
+        registerUserStatus(50L, "ordinary_user", Role.USER, true, false, 1L);
+        userClient.get()
+                .uri("/api/events")
+                .exchange()
+                .expectStatus().isUnauthorized();
+    }
+
+    private static void registerUserStatus(
+            Long id,
+            String userName,
+            Role role,
+            boolean enabled,
+            boolean locked,
+            long tokenVersion
+    ) {
+        USER_RESPONSES.put(id, """
+                {"id":%d,"userName":"%s","email":"%s@example.com","role":"%s","enabled":%s,"locked":%s,"tokenVersion":%d}
+                """.formatted(id, userName, userName, role.name(), enabled, locked, tokenVersion));
     }
 
     private WebTestClient clientWithRole(Long id, String userName, Role role) {

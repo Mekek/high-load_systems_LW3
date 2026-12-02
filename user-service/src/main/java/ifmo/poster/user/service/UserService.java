@@ -111,6 +111,7 @@ public class UserService {
                     User user = requireUser(id);
                     user.setEnabled(request.enabled());
                     user.setLocked(request.locked());
+                    user.incrementTokenVersion();
                     return UserMapper.toResponse(userRepository.save(user));
                 }))
                 .subscribeOn(Schedulers.boundedElastic());
@@ -123,6 +124,7 @@ public class UserService {
                         throw new AuthenticationFailedException("Неверный текущий пароль");
                     }
                     user.setPasswordHash(passwordEncoder.encode(request.newPassword()));
+                    user.incrementTokenVersion();
                     userRepository.save(user);
                 }))
                 .subscribeOn(Schedulers.boundedElastic());

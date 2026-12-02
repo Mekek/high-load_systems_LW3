@@ -93,7 +93,7 @@ public class OrderService {
                 return blocking(() -> persistenceService.confirm(id));
             }
             if (request.status() == OrderStatus.CANCELLED) {
-                return cancel(id);
+                return cancel(existing, actor);
             }
             return Mono.error(new ConflictException(
                     "Поддерживаются только статусы CONFIRMED и CANCELLED"
@@ -101,19 +101,33 @@ public class OrderService {
         });
     }
 
-    public Mono<OrderResponse> cancel(Long id) {
-        return blocking(() -> persistenceService.reservationIdsForCancellation(id))
+    public Mono<OrderResponse> cancel(OrderResponse order, AuthenticatedUser actor) {
+        if(!actor.isSupervisor() && !actor.owns(order.userId())) {
+            return Mono.error(new AccessDeniedException(
+                    "Нельзя отменить чужой заказ"
+            ));
+        }
+
+        return userClientService.getById(order.userId())
+                .flatMap(user -> {
+                    if (!user.isActive()) {
+                        return Mono.<List<String>>error(new AccessDeniedException(
+                                "Учётная запись пользователя отключена или заблокирована"
+                        ));
+                    }
+                    return blocking(() -> persistenceService.reservationIdsForCancellation(order.id()));
+                })
                 .flatMapMany(Flux::fromIterable)
                 .concatMap(reservationId -> eventClientService.cancelReservation(reservationId)
                         .onErrorResume(error -> {
                             log.warn(
-                                    "Отмена резерва {} не удалась: {}",
+                                    "Не удалось отменить резерв {}: {}",
                                     reservationId,
                                     error.toString()
                             );
                             return Mono.empty();
                         }))
-                .then(blocking(() -> persistenceService.markCancelled(id)));
+                .then(blocking(() -> persistenceService.markCancelled(order.id())));
     }
 
     private Mono<List<TicketReservationDto>> reserveAll(List<CreateOrderItemRequest> items) {

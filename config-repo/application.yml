@@ -12,6 +12,8 @@ openapi:
 security:
   internal:
     token: ${INTERNAL_AUTH_TOKEN:poster-internal-dev-token}
+    user-service-url: ${USER_SERVICE_INTERNAL_URL:http://user-service:8081}
+    user-status-check-enabled: ${USER_STATUS_CHECK_ENABLED:true}
   jwt:
     jwk-set-uri: ${JWT_JWK_SET_URI:http://user-service:8081/.well-known/jwks.json}
     expiration-seconds: ${JWT_EXPIRATION_SECONDS:3600}

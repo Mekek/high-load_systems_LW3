@@ -11,12 +11,15 @@ import org.junit.jupiter.api.BeforeEach;
 import java.time.Duration;
 import ifmo.poster.security.AuthenticatedUser;
 import ifmo.poster.security.JwtSupport;
+import ifmo.poster.user.entity.User;
+import ifmo.poster.user.repository.UserRepository;
 import org.springframework.http.HttpHeaders;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.boot.testcontainers.service.connection.ServiceConnection;
 import org.springframework.boot.webtestclient.autoconfigure.AutoConfigureWebTestClient;
 import org.springframework.http.MediaType;
+import org.springframework.security.crypto.password.PasswordEncoder;
 import org.springframework.test.context.ActiveProfiles;
 import org.springframework.test.web.reactive.server.WebTestClient;
 import ifmo.poster.contracts.support.PostgresTestImage;
@@ -43,11 +46,33 @@ class UserApiIT {
     @Autowired
     RSAKey jwtRsaKey;
 
+    @Autowired
+    UserRepository userRepository;
+
+    @Autowired
+    PasswordEncoder passwordEncoder;
+
     @BeforeEach
     void authorizeAsSupervisor() {
+        User supervisor = userRepository.findByUserName("test-supervisor")
+                .orElseGet(() -> {
+                    User entity = new User();
+                    entity.setUserName("test-supervisor");
+                    entity.setEmail("test-supervisor@example.com");
+                    entity.setPasswordHash(passwordEncoder.encode("Supervisor1!"));
+                    entity.setRole(Role.SUPERVISOR);
+                    entity.setEnabled(true);
+                    entity.setLocked(false);
+                    return userRepository.save(entity);
+                });
         String token = JwtSupport.encode(
                 jwtRsaKey,
-                new AuthenticatedUser(1L, "test-supervisor", Role.SUPERVISOR),
+                new AuthenticatedUser(
+                        supervisor.getId(),
+                        supervisor.getUserName(),
+                        supervisor.getRole(),
+                        supervisor.getTokenVersion()
+                ),
                 Duration.ofHours(1)
         );
         webTestClient = webTestClient.mutate()
@@ -212,13 +237,12 @@ class UserApiIT {
                 .exchange()
                 .expectStatus().isNoContent();
 
+        assertThat(userRepository.count()).isZero();
+
         webTestClient.get()
                 .uri(uriBuilder -> uriBuilder.path("/api/users").queryParam("page", 0).queryParam("size", 20).build())
                 .exchange()
-                .expectStatus().isOk()
-                .expectHeader().valueEquals("X-Total-Count", "0")
-                .expectBody()
-                .jsonPath("$.length()").isEqualTo(0);
+                .expectStatus().isUnauthorized();
     }
 
     @Test
@@ -330,9 +354,10 @@ class UserApiIT {
 
     @Test
     void onlySupervisorCanCreateUsers() {
+        Long ordinaryUserId = createUser("ordinary_user_check", "ordinary@example.com");
         String userToken = JwtSupport.encode(
                 jwtRsaKey,
-                new AuthenticatedUser(99L, "ordinary-user", Role.USER),
+                new AuthenticatedUser(ordinaryUserId, "ordinary_user_check", Role.USER),
                 Duration.ofHours(1)
         );
 
@@ -441,6 +466,12 @@ class UserApiIT {
                 .exchange()
                 .expectStatus().isNoContent();
 
+        // После смены пароля прежний accessToken немедленно отзывается (увеличена tokenVersion)
+        userClient.get()
+                .uri("/api/users/me")
+                .exchange()
+                .expectStatus().isUnauthorized();
+
         webTestClient.mutate()
                 .defaultHeaders(headers -> headers.remove(HttpHeaders.AUTHORIZATION))
                 .build()
@@ -517,9 +548,10 @@ class UserApiIT {
                 .expectBody()
                 .jsonPath("$.read").isEqualTo(true);
 
+        Long otherUserId = createUser("other_notif_user", "other_notif@example.com");
         String otherUserToken = JwtSupport.encode(
                 jwtRsaKey,
-                new AuthenticatedUser(userId + 999, "other_user", Role.USER),
+                new AuthenticatedUser(otherUserId, "other_notif_user", Role.USER),
                 Duration.ofHours(1)
         );
         webTestClient.mutate()
@@ -574,6 +606,15 @@ class UserApiIT {
                 .jsonPath("$.enabled").isEqualTo(false)
                 .jsonPath("$.locked").isEqualTo(true);
 
+        // Ранее выданный accessToken сразу же отклоняется
+        webTestClient.mutate()
+                .defaultHeaders(headers -> headers.setBearerAuth(accessToken))
+                .build()
+                .get()
+                .uri("/api/users/me")
+                .exchange()
+                .expectStatus().isUnauthorized();
+
         webTestClient.mutate()
                 .defaultHeaders(headers -> headers.remove(HttpHeaders.AUTHORIZATION))
                 .build()
@@ -594,7 +635,7 @@ class UserApiIT {
                 .exchange()
                 .expectStatus().isUnauthorized();
 
-        // Разблокировка восстанавливает вход
+        // Разблокировка восстанавливает вход, но старые access/refresh токены остаются отозванными
         webTestClient.put()
                 .uri("/api/users/{id}/status", userId)
                 .contentType(MediaType.APPLICATION_JSON)
@@ -606,6 +647,24 @@ class UserApiIT {
                 .jsonPath("$.locked").isEqualTo(false);
 
         webTestClient.mutate()
+                .defaultHeaders(headers -> headers.setBearerAuth(accessToken))
+                .build()
+                .get()
+                .uri("/api/users/me")
+                .exchange()
+                .expectStatus().isUnauthorized();
+
+        webTestClient.mutate()
+                .defaultHeaders(headers -> headers.remove(HttpHeaders.AUTHORIZATION))
+                .build()
+                .post()
+                .uri("/api/auth/refresh")
+                .contentType(MediaType.APPLICATION_JSON)
+                .bodyValue(Map.of("refreshToken", refreshToken))
+                .exchange()
+                .expectStatus().isUnauthorized();
+
+        webTestClient.mutate()
                 .defaultHeaders(headers -> headers.remove(HttpHeaders.AUTHORIZATION))
                 .build()
                 .post()
@@ -614,6 +673,96 @@ class UserApiIT {
                 .bodyValue(Map.of("userName", "status_user", "password", "Password1!"))
                 .exchange()
                 .expectStatus().isOk();
+    }
+
+    @Test
+    void deletedAndRoleUpdatedUserAccessTokenIsImmediatelyRejected() {
+        Long userId = createUser("token_victim", "victim@example.com");
+
+        @SuppressWarnings("unchecked")
+        Map<String, Object> loginResult = webTestClient.mutate()
+                .defaultHeaders(headers -> headers.remove(HttpHeaders.AUTHORIZATION))
+                .build()
+                .post()
+                .uri("/api/auth/login")
+                .contentType(MediaType.APPLICATION_JSON)
+                .bodyValue(Map.of("userName", "token_victim", "password", "Password1!"))
+                .exchange()
+                .expectStatus().isOk()
+                .expectBody(Map.class)
+                .returnResult()
+                .getResponseBody();
+        assertThat(loginResult).isNotNull();
+        String oldAccessToken = (String) loginResult.get("accessToken");
+        String refreshToken = (String) loginResult.get("refreshToken");
+
+        webTestClient.mutate()
+                .defaultHeaders(headers -> headers.setBearerAuth(oldAccessToken))
+                .build()
+                .get()
+                .uri("/api/users/me")
+                .exchange()
+                .expectStatus().isOk();
+
+        // Смена роли делает прежний accessToken с устаревшей ролью недействительным
+        webTestClient.put()
+                .uri("/api/users/{id}", userId)
+                .contentType(MediaType.APPLICATION_JSON)
+                .bodyValue(Map.of(
+                        "userName", "token_victim",
+                        "email", "victim@example.com",
+                        "role", Role.ADMIN.name()
+                ))
+                .exchange()
+                .expectStatus().isOk();
+
+        webTestClient.mutate()
+                .defaultHeaders(headers -> headers.setBearerAuth(oldAccessToken))
+                .build()
+                .get()
+                .uri("/api/users/me")
+                .exchange()
+                .expectStatus().isUnauthorized();
+
+        @SuppressWarnings("unchecked")
+        Map<String, Object> refreshed = webTestClient.mutate()
+                .defaultHeaders(headers -> headers.remove(HttpHeaders.AUTHORIZATION))
+                .build()
+                .post()
+                .uri("/api/auth/refresh")
+                .contentType(MediaType.APPLICATION_JSON)
+                .bodyValue(Map.of("refreshToken", refreshToken))
+                .exchange()
+                .expectStatus().isOk()
+                .expectBody(Map.class)
+                .returnResult()
+                .getResponseBody();
+        assertThat(refreshed).isNotNull();
+        String adminAccessToken = (String) refreshed.get("accessToken");
+
+        // Удаление пользователя мгновенно отзывает актуальный accessToken и refreshToken
+        webTestClient.delete()
+                .uri("/api/users/{id}", userId)
+                .exchange()
+                .expectStatus().isNoContent();
+
+        webTestClient.mutate()
+                .defaultHeaders(headers -> headers.setBearerAuth(adminAccessToken))
+                .build()
+                .get()
+                .uri("/api/users/me")
+                .exchange()
+                .expectStatus().isUnauthorized();
+
+        webTestClient.mutate()
+                .defaultHeaders(headers -> headers.remove(HttpHeaders.AUTHORIZATION))
+                .build()
+                .post()
+                .uri("/api/auth/refresh")
+                .contentType(MediaType.APPLICATION_JSON)
+                .bodyValue(Map.of("refreshToken", refreshToken))
+                .exchange()
+                .expectStatus().isUnauthorized();
     }
 
     @SuppressWarnings("unchecked")
