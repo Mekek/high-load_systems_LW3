@@ -34,4 +34,10 @@ public class AuthController {
     public Mono<ResponseEntity<TokenResponse>> refresh(@Valid @RequestBody RefreshTokenRequest request) {
         return authService.refresh(request).map(ResponseEntity::ok);
     }
+
+    @SecurityRequirements
+    @PostMapping("/logout")
+    public Mono<ResponseEntity<Void>> logout(@Valid @RequestBody RefreshTokenRequest request) {
+        return authService.logout(request).thenReturn(ResponseEntity.noContent().build());
+    }
 }

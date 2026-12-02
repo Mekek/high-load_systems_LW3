@@ -11,8 +11,12 @@ import org.junit.jupiter.api.BeforeEach;
 import java.time.Duration;
 import ifmo.poster.security.AuthenticatedUser;
 import ifmo.poster.security.JwtSupport;
+import ifmo.poster.user.entity.RevokedRefreshToken;
 import ifmo.poster.user.entity.User;
+import ifmo.poster.user.repository.RevokedRefreshTokenRepository;
 import ifmo.poster.user.repository.UserRepository;
+import java.time.Instant;
+import java.util.UUID;
 import org.springframework.http.HttpHeaders;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
@@ -20,6 +24,8 @@ import org.springframework.boot.testcontainers.service.connection.ServiceConnect
 import org.springframework.boot.webtestclient.autoconfigure.AutoConfigureWebTestClient;
 import org.springframework.http.MediaType;
 import org.springframework.security.crypto.password.PasswordEncoder;
+import org.springframework.security.oauth2.jwt.Jwt;
+import org.springframework.security.oauth2.jwt.ReactiveJwtDecoder;
 import org.springframework.test.context.ActiveProfiles;
 import org.springframework.test.web.reactive.server.WebTestClient;
 import ifmo.poster.contracts.support.PostgresTestImage;
@@ -48,6 +54,12 @@ class UserApiIT {
 
     @Autowired
     UserRepository userRepository;
+
+    @Autowired
+    RevokedRefreshTokenRepository revokedRefreshTokenRepository;
+
+    @Autowired
+    ReactiveJwtDecoder jwtDecoder;
 
     @Autowired
     PasswordEncoder passwordEncoder;
@@ -282,6 +294,14 @@ class UserApiIT {
         String accessToken = (String) tokens.get("accessToken");
         String refreshToken = (String) tokens.get("refreshToken");
 
+        Jwt decodedAccess = jwtDecoder.decode(accessToken).block();
+        Jwt decodedRefresh = jwtDecoder.decode(refreshToken).block();
+        assertThat(decodedAccess).isNotNull();
+        assertThat(decodedRefresh).isNotNull();
+        assertThat(UUID.fromString(decodedAccess.getId())).isNotNull();
+        assertThat(UUID.fromString(decodedRefresh.getId())).isNotNull();
+        assertThat(decodedAccess.getId()).isNotEqualTo(decodedRefresh.getId());
+
         // Refresh-токен нельзя использовать как Bearer access-токен
         webTestClient.mutate()
                 .defaultHeaders(headers -> headers.setBearerAuth(refreshToken))
@@ -332,6 +352,17 @@ class UserApiIT {
         String newAccessToken = (String) refreshed.get("accessToken");
         assertThat(newAccessToken).isNotBlank().isNotEqualTo(accessToken);
         assertThat(refreshed.get("refreshToken")).asString().isNotBlank();
+
+        // Повторное использование погашенного refreshToken отклоняется
+        webTestClient.mutate()
+                .defaultHeaders(headers -> headers.remove(HttpHeaders.AUTHORIZATION))
+                .build()
+                .post()
+                .uri("/api/auth/refresh")
+                .contentType(MediaType.APPLICATION_JSON)
+                .bodyValue(Map.of("refreshToken", refreshToken))
+                .exchange()
+                .expectStatus().isUnauthorized();
 
         webTestClient.mutate()
                 .defaultHeaders(headers -> headers.setBearerAuth(newAccessToken))
@@ -763,6 +794,92 @@ class UserApiIT {
                 .bodyValue(Map.of("refreshToken", refreshToken))
                 .exchange()
                 .expectStatus().isUnauthorized();
+    }
+
+    @Test
+    void logoutRevokesRefreshTokenAndRepositoryDeletesExpiredTokens() {
+        Long userId = createUser("logout_user", "logout@example.com");
+
+        @SuppressWarnings("unchecked")
+        Map<String, Object> loginResult = webTestClient.mutate()
+                .defaultHeaders(headers -> headers.remove(HttpHeaders.AUTHORIZATION))
+                .build()
+                .post()
+                .uri("/api/auth/login")
+                .contentType(MediaType.APPLICATION_JSON)
+                .bodyValue(Map.of("userName", "logout_user", "password", "Password1!"))
+                .exchange()
+                .expectStatus().isOk()
+                .expectBody(Map.class)
+                .returnResult()
+                .getResponseBody();
+        assertThat(loginResult).isNotNull();
+        String accessToken = (String) loginResult.get("accessToken");
+        String refreshToken = (String) loginResult.get("refreshToken");
+
+        Jwt decodedRefresh = jwtDecoder.decode(refreshToken).block();
+        assertThat(decodedRefresh).isNotNull();
+        String refreshJti = decodedRefresh.getId();
+        assertThat(UUID.fromString(refreshJti)).isNotNull();
+
+        // Logout с access-токеном вместо refresh-токена отклоняется
+        webTestClient.mutate()
+                .defaultHeaders(headers -> headers.remove(HttpHeaders.AUTHORIZATION))
+                .build()
+                .post()
+                .uri("/api/auth/logout")
+                .contentType(MediaType.APPLICATION_JSON)
+                .bodyValue(Map.of("refreshToken", accessToken))
+                .exchange()
+                .expectStatus().isUnauthorized();
+
+        // Корректный logout погашает refreshToken в БД (идемпотентно)
+        webTestClient.mutate()
+                .defaultHeaders(headers -> headers.remove(HttpHeaders.AUTHORIZATION))
+                .build()
+                .post()
+                .uri("/api/auth/logout")
+                .contentType(MediaType.APPLICATION_JSON)
+                .bodyValue(Map.of("refreshToken", refreshToken))
+                .exchange()
+                .expectStatus().isNoContent();
+
+        webTestClient.mutate()
+                .defaultHeaders(headers -> headers.remove(HttpHeaders.AUTHORIZATION))
+                .build()
+                .post()
+                .uri("/api/auth/logout")
+                .contentType(MediaType.APPLICATION_JSON)
+                .bodyValue(Map.of("refreshToken", refreshToken))
+                .exchange()
+                .expectStatus().isNoContent();
+
+        assertThat(revokedRefreshTokenRepository.existsById(refreshJti)).isTrue();
+
+        // Использование погашенного после logout refreshToken невозможно
+        webTestClient.mutate()
+                .defaultHeaders(headers -> headers.remove(HttpHeaders.AUTHORIZATION))
+                .build()
+                .post()
+                .uri("/api/auth/refresh")
+                .contentType(MediaType.APPLICATION_JSON)
+                .bodyValue(Map.of("refreshToken", refreshToken))
+                .exchange()
+                .expectStatus().isUnauthorized();
+
+        // Очистка просроченных записей через @Query удаляет только истёкшие refresh-токены
+        String expiredJti = UUID.randomUUID().toString();
+        revokedRefreshTokenRepository.saveAndFlush(new RevokedRefreshToken(
+                expiredJti,
+                userId,
+                Instant.now().minusSeconds(60),
+                Instant.now().minusSeconds(120)
+        ));
+
+        int deleted = revokedRefreshTokenRepository.deleteAllExpiredBefore(Instant.now());
+        assertThat(deleted).isGreaterThanOrEqualTo(1);
+        assertThat(revokedRefreshTokenRepository.existsById(expiredJti)).isFalse();
+        assertThat(revokedRefreshTokenRepository.existsById(refreshJti)).isTrue();
     }
 
     @SuppressWarnings("unchecked")

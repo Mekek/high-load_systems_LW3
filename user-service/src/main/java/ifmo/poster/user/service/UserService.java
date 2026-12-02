@@ -68,6 +68,9 @@ public class UserService {
                                         "TRUNCATE TABLE notifications RESTART IDENTITY CASCADE")
                                 .executeUpdate();
                         entityManager.createNativeQuery(
+                                        "TRUNCATE TABLE revoked_refresh_tokens")
+                                .executeUpdate();
+                        entityManager.createNativeQuery(
                                         "DELETE FROM users WHERE username <> 'admin'")
                                 .executeUpdate();
                 }))
