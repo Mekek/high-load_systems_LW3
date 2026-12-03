@@ -124,7 +124,8 @@ class OrderFeignContractIT {
                   "email": "buyer@example.com",
                   "role": "USER",
                   "enabled": true,
-                  "locked": false
+                  "locked": false,
+                  "tokenVersion": 0
                 }
                 """));
         eventService.enqueue(jsonResponse(200, """
@@ -187,18 +188,7 @@ class OrderFeignContractIT {
         assertThat(reserve.getHeader(JwtSupport.INTERNAL_TOKEN_HEADER)).isEqualTo("test-internal-token");
         assertThat(reserve.getBody().readUtf8()).contains("\"eventId\":10").contains("\"quantity\":2");
 
-        userService.enqueue(jsonResponse(200, """
-                {
-                  "id": 1,
-                  "userName": "buyer01",
-                  "email": "buyer@example.com",
-                  "role": "USER",
-                  "enabled": true,
-                  "locked": false,
-                  "tokenVersion": 0
-                }
-                """));
-
+        // ADMIN-отмена не ходит в user-service (isActive нужен только владельцу)
         webTestClient.put()
                 .uri("/api/orders/{id}/status", orderId)
                 .contentType(MediaType.APPLICATION_JSON)
@@ -208,11 +198,7 @@ class OrderFeignContractIT {
                 .expectBody()
                 .jsonPath("$.status").isEqualTo("CANCELLED");
 
-        RecordedRequest cancelUserCheck = userService.takeRequest(5, TimeUnit.SECONDS);
-        assertThat(cancelUserCheck).isNotNull();
-        assertThat(cancelUserCheck.getMethod()).isEqualTo("GET");
-        assertThat(cancelUserCheck.getPath()).isEqualTo("/internal/users/1");
-        assertThat(cancelUserCheck.getHeader(JwtSupport.INTERNAL_TOKEN_HEADER)).isEqualTo("test-internal-token");
+        assertThat(userService.getRequestCount()).isEqualTo(1);
 
         RecordedRequest cancel = eventService.takeRequest(5, TimeUnit.SECONDS);
         assertThat(cancel).isNotNull();

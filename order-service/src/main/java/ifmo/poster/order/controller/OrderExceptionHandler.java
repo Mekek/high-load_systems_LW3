@@ -28,6 +28,7 @@ public class OrderExceptionHandler {
     @ExceptionHandler(ServiceUnavailableException.class)
     @ResponseStatus(HttpStatus.SERVICE_UNAVAILABLE)
     public ProblemDetail handleServiceUnavailable(ServiceUnavailableException exception) {
+        log.warn("Зависимый сервис недоступен: {}", exception.getServiceName(), exception);
         ProblemDetail problemDetail = problem(
                 HttpStatus.SERVICE_UNAVAILABLE,
                 "Зависимый сервис недоступен",
