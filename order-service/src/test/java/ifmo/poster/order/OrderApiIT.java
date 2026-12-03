@@ -124,14 +124,14 @@ class OrderApiIT {
     @BeforeEach
     void stubDependencies() {
         USER_RESPONSES.clear();
-        registerUserStatus(100L, "test-supervisor", Role.SUPERVISOR, true, false, 0L);
+        registerUserStatus(100L, "test-admin", Role.ADMIN, true, false, 0L);
         registerUserStatus(1L, "buyer01", Role.USER, true, false, 0L);
-        registerUserStatus(2L, "catalog_admin", Role.ADMIN, true, false, 0L);
+        registerUserStatus(2L, "event_censor", Role.CENSOR, true, false, 0L);
         registerUserStatus(999L, "other_buyer", Role.USER, true, false, 0L);
 
         String token = JwtSupport.encode(
                 TEST_RSA_KEY,
-                new AuthenticatedUser(100L, "test-supervisor", Role.SUPERVISOR),
+                new AuthenticatedUser(100L, "test-admin", Role.ADMIN),
                 Duration.ofHours(1)
         );
         webTestClient = webTestClient.mutate()
@@ -353,8 +353,8 @@ class OrderApiIT {
                 .exchange()
                 .expectStatus().isUnauthorized();
 
-        WebTestClient adminClient = clientWithRole(2L, "catalog_admin", Role.ADMIN);
-        adminClient.post()
+        WebTestClient censorClient = clientWithRole(2L, "event_censor", Role.CENSOR);
+        censorClient.post()
                 .uri("/api/orders")
                 .contentType(MediaType.APPLICATION_JSON)
                 .bodyValue(Map.of(

@@ -40,21 +40,21 @@ public class UserController {
 
     @PostMapping
     @ResponseStatus(HttpStatus.CREATED)
-    @PreAuthorize("hasRole('SUPERVISOR')")
+    @PreAuthorize("hasRole('ADMIN')")
     public Mono<UserResponse> create(@Valid @RequestBody CreateUserRequest request) {
         return userService.create(request);
     }
 
     @PostMapping("/bulk")
     @ResponseStatus(HttpStatus.CREATED)
-    @PreAuthorize("hasRole('SUPERVISOR')")
+    @PreAuthorize("hasRole('ADMIN')")
     public Mono<List<UserResponse>> createBulk(@Valid @RequestBody BulkCreateUsersRequest request) {
         return userService.createBulk(request.users());
     }
 
     @DeleteMapping("/data")
     @ResponseStatus(HttpStatus.NO_CONTENT)
-    @PreAuthorize("hasRole('SUPERVISOR')")
+    @PreAuthorize("hasRole('ADMIN')")
     public Mono<Void> clearAllData() {
         return userService.clearAllData();
     }
@@ -78,13 +78,13 @@ public class UserController {
     }
 
     @GetMapping("/{id}")
-    @PreAuthorize("@accessGuard.isSupervisorOrOwns(#id, authentication)")
+    @PreAuthorize("@accessGuard.isAdminOrOwns(#id, authentication)")
     public Mono<UserResponse> getById(@PathVariable Long id) {
         return userService.getById(id);
     }
 
     @GetMapping
-    @PreAuthorize("hasRole('SUPERVISOR')")
+    @PreAuthorize("hasRole('ADMIN')")
     public Mono<List<UserResponse>> findAll(
             @RequestParam(defaultValue = "0") int page,
             @RequestParam(defaultValue = "" + Pagination.DEFAULT_PAGE_SIZE) int size,
@@ -97,7 +97,7 @@ public class UserController {
     }
 
     @PutMapping("/{id}")
-    @PreAuthorize("@accessGuard.isSupervisorOrOwns(#id, authentication)")
+    @PreAuthorize("@accessGuard.isAdminOrOwns(#id, authentication)")
     public Mono<UserResponse> update(
             @PathVariable Long id,
             @Valid @RequestBody UpdateUserRequest request,
@@ -107,7 +107,7 @@ public class UserController {
     }
 
     @PutMapping("/{id}/status")
-    @PreAuthorize("hasRole('SUPERVISOR')")
+    @PreAuthorize("hasRole('ADMIN')")
     public Mono<UserResponse> updateStatus(
             @PathVariable Long id,
             @Valid @RequestBody UpdateUserStatusRequest request
@@ -117,7 +117,7 @@ public class UserController {
 
     @DeleteMapping("/{id}")
     @ResponseStatus(HttpStatus.NO_CONTENT)
-    @PreAuthorize("hasRole('SUPERVISOR')")
+    @PreAuthorize("hasRole('ADMIN')")
     public Mono<Void> delete(@PathVariable Long id) {
         return userService.delete(id);
     }

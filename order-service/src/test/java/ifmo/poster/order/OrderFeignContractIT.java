@@ -74,7 +74,7 @@ class OrderFeignContractIT {
                 if ("/internal/users/1".equals(request.getPath())
                         && "test-internal-token".equals(request.getHeader(JwtSupport.INTERNAL_TOKEN_HEADER))) {
                     return jsonResponse(200, """
-                            {"id":1,"userName":"test-supervisor","email":"sup@example.com","role":"SUPERVISOR","enabled":true,"locked":false,"tokenVersion":0}
+                            {"id":1,"userName":"test-admin","email":"sup@example.com","role":"ADMIN","enabled":true,"locked":false,"tokenVersion":0}
                             """);
                 }
                 return new MockResponse().setResponseCode(404);
@@ -102,10 +102,10 @@ class OrderFeignContractIT {
     WebTestClient webTestClient;
 
     @BeforeEach
-    void authorizeAsSupervisor() {
+    void authorizeAsAdmin() {
         String token = JwtSupport.encode(
                 TEST_RSA_KEY,
-                new AuthenticatedUser(1L, "test-supervisor", Role.SUPERVISOR),
+                new AuthenticatedUser(1L, "test-admin", Role.ADMIN),
                 Duration.ofHours(1)
         );
         webTestClient = webTestClient.mutate()

@@ -1,8 +1,8 @@
 databaseChangeLog:
   - changeSet:
-      id: 005-add-password-hash-and-supervisor
+      id: 005-add-password-hash-and-admin
       author: dev
-      comment: Пароли хранятся только как BCrypt-хэши; прежний admin становится supervisor
+      comment: Пароли хранятся только как BCrypt-хэши; роль admin остаётся ADMIN
       changes:
         - addColumn:
             tableName: users
@@ -27,5 +27,5 @@ databaseChangeLog:
             columns:
               - column:
                   name: role
-                  value: SUPERVISOR
+                  value: ADMIN
             where: username = 'admin'

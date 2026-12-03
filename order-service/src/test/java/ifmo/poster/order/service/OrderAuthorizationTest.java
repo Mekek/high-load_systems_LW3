@@ -83,11 +83,11 @@ class OrderAuthorizationTest {
     }
 
     @Test
-    void supervisorCanListAllOrders() {
+    void adminCanListAllOrders() {
         when(persistenceService.findAll(null, 0, 20)).thenReturn(new PageImpl<>(List.of()));
-        AuthenticatedUser supervisor = new AuthenticatedUser(100L, "supervisor", Role.SUPERVISOR);
+        AuthenticatedUser admin = new AuthenticatedUser(100L, "admin", Role.ADMIN);
 
-        StepVerifier.create(orderService.findAll(null, 0, 20, supervisor))
+        StepVerifier.create(orderService.findAll(null, 0, 20, admin))
                 .expectNextCount(1)
                 .verifyComplete();
 

@@ -99,7 +99,7 @@ public class UserService {
     public Mono<UserResponse> update(Long id, UpdateUserRequest request, AuthenticatedUser actor) {
         return Mono.fromCallable(() -> transactionTemplate.execute(status -> {
                     User user = requireUser(id);
-                    if (!actor.isSupervisor() && request.role() != user.getRole()) {
+                    if (!actor.isAdmin() && request.role() != user.getRole()) {
                         throw new AccessDeniedException("Пользователь не может менять собственную роль");
                     }
                     assertUnique(request.userName(), request.email(), id);

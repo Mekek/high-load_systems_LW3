@@ -59,7 +59,7 @@ class TicketAuthorizationTest {
     }
 
     @Test
-    void supervisorCanListAllTickets() {
+    void adminCanListAllTickets() {
         when(ticketRepository.findAll(any(Pageable.class)))
                 .thenReturn(new PageImpl<>(List.of(ticketOwnedBy(1L), ticketOwnedBy(2L))));
 
@@ -68,7 +68,7 @@ class TicketAuthorizationTest {
                         null,
                         0,
                         10,
-                        new AuthenticatedUser(99L, "boss", Role.SUPERVISOR)
+                        new AuthenticatedUser(99L, "boss", Role.ADMIN)
                 ))
                 .expectNextMatches(page -> page.getTotalElements() == 2)
                 .verifyComplete();

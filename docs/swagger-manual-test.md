@@ -38,7 +38,7 @@
 
 ## 1. Пагинация (offset) — `user-service`
 
-1. С токеном `admin` (`SUPERVISOR`): `GET /api/users` → `Try it out`:
+1. С токеном `admin` (`ADMIN`): `GET /api/users` → `Try it out`:
    - `page=0`, `size=5` → Execute  
    - в Response headers найти **`X-Total-Count`** (ожидается ≥ 30)  
    - в body ровно 5 пользователей, **без поля password**
@@ -59,7 +59,7 @@
 
 ## 3. CRUD пользователя — `user-service`
 
-Создавать пользователей может только **`SUPERVISOR`**.
+Создавать пользователей может только **`ADMIN`**.
 
 ### Create
 
@@ -95,7 +95,7 @@
 
 ## 4. CRUD события — `event-service`
 
-Нужна роль `ADMIN` или `SUPERVISOR` (у `admin` есть `SUPERVISOR`).
+Нужна роль `ADMIN` или `ADMIN` (у `admin` есть `ADMIN`).
 
 ### Create
 
@@ -119,7 +119,7 @@
 
 Теги: `GET/POST/PUT/DELETE /api/tags` — тот же сценарий create → list → delete.
 
-Модерация (`CENSOR` / `SUPERVISOR`): `PUT /api/events/{id}/moderation`.
+Модерация (`CENSOR` / `ADMIN`): `PUT /api/events/{id}/moderation`.
 
 ---
 
@@ -137,7 +137,7 @@
 
 Нужны: пользователь (например id **1** = `admin`), событие **`Demo Event #01`** (ACTIVE + seats VIP), тип билета **VIP** (`GET /api/ticket-types`, обычно id **1**).
 
-Обычный `USER` может создать заказ только на **свой** `userId` из JWT. Supervisor — на любого.
+Обычный `USER` может создать заказ только на **свой** `userId` из JWT. `ADMIN` — на любого.
 
 1. В **event-service**: `GET /api/events?afterId=0&limit=5` — найти id `Demo Event #01`.  
    Перед заказом можно глянуть `GET /api/events/{id}/seats?availableOnly=true`.
@@ -165,10 +165,10 @@
 { "status": "CONFIRMED" }
 ```
 
-Подтверждение — только `SUPERVISOR`.  
-`{ "status": "CANCELLED" }` — владелец или supervisor (для PENDING снимет резерв в event-service).
+Подтверждение — только `ADMIN`.  
+`{ "status": "CANCELLED" }` — владелец или admin (для PENDING снимет резерв в event-service).
 
-5. `GET /api/tickets` — supervisor видит все; обычный пользователь — только билеты своих заказов.
+5. `GET /api/tickets` — admin видит все; обычный пользователь — только билеты своих заказов.
 
 ---
 
@@ -176,6 +176,6 @@
 
 1. **Login** → JWT в `Authorization: Bearer`.
 2. **BCrypt** — в ответах нет пароля; в БД только `password_hash`.
-3. **Роли** — supervisor создаёт пользователей; USER получает 403 на `POST /api/users`; ADMIN/CENSOR отличаются на событиях.
+3. **Роли** — admin создаёт пользователей; USER получает 403 на `POST /api/users`; ADMIN/CENSOR отличаются на событиях.
 4. **Логика от текущего пользователя** — чужой `userId` в заказе/билетах запрещён.
 5. Offset / cursor / Feign-заказ — как в Lab 2, но уже под JWT.

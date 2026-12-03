@@ -17,3 +17,5 @@ databaseChangeLog:
       file: db/changelog/008-add-token-version.yaml
   - include:
       file: db/changelog/009-create-revoked-refresh-tokens.yaml
+  - include:
+      file: db/changelog/010-merge-supervisor-into-admin.yaml

@@ -65,14 +65,14 @@ class UserApiIT {
     PasswordEncoder passwordEncoder;
 
     @BeforeEach
-    void authorizeAsSupervisor() {
-        User supervisor = userRepository.findByUserName("test-supervisor")
+    void authorizeAsAdmin() {
+        User admin = userRepository.findByUserName("test-admin")
                 .orElseGet(() -> {
                     User entity = new User();
-                    entity.setUserName("test-supervisor");
-                    entity.setEmail("test-supervisor@example.com");
-                    entity.setPasswordHash(passwordEncoder.encode("Supervisor1!"));
-                    entity.setRole(Role.SUPERVISOR);
+                    entity.setUserName("test-admin");
+                    entity.setEmail("test-admin@example.com");
+                    entity.setPasswordHash(passwordEncoder.encode("AdminPass1!"));
+                    entity.setRole(Role.ADMIN);
                     entity.setEnabled(true);
                     entity.setLocked(false);
                     return userRepository.save(entity);
@@ -80,10 +80,10 @@ class UserApiIT {
         String token = JwtSupport.encode(
                 jwtRsaKey,
                 new AuthenticatedUser(
-                        supervisor.getId(),
-                        supervisor.getUserName(),
-                        supervisor.getRole(),
-                        supervisor.getTokenVersion()
+                        admin.getId(),
+                        admin.getUserName(),
+                        admin.getRole(),
+                        admin.getTokenVersion()
                 ),
                 Duration.ofHours(1)
         );
@@ -384,7 +384,7 @@ class UserApiIT {
     }
 
     @Test
-    void onlySupervisorCanCreateUsers() {
+    void onlyAdminCanCreateUsers() {
         Long ordinaryUserId = createUser("ordinary_user_check", "ordinary@example.com");
         String userToken = JwtSupport.encode(
                 jwtRsaKey,
@@ -595,7 +595,7 @@ class UserApiIT {
     }
 
     @Test
-    void supervisorCanDisableOrLockAccountBlockingLoginAndRefresh() {
+    void adminCanDisableOrLockAccountBlockingLoginAndRefresh() {
         Long userId = createUser("status_user", "status@example.com");
 
         @SuppressWarnings("unchecked")
@@ -626,7 +626,7 @@ class UserApiIT {
                 .exchange()
                 .expectStatus().isForbidden();
 
-        // SUPERVISOR блокирует и отключает пользователя
+        // ADMIN блокирует и отключает пользователя
         webTestClient.put()
                 .uri("/api/users/{id}/status", userId)
                 .contentType(MediaType.APPLICATION_JSON)

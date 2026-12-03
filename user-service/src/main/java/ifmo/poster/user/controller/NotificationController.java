@@ -39,13 +39,13 @@ public class NotificationController {
 
     @PostMapping
     @ResponseStatus(HttpStatus.CREATED)
-    @PreAuthorize("hasRole('SUPERVISOR')")
+    @PreAuthorize("hasRole('ADMIN')")
     public Mono<NotificationResponse> create(@Valid @RequestBody CreateNotificationRequest request) {
         return notificationService.create(request);
     }
 
     @GetMapping("/{id}")
-    @PostAuthorize("@accessGuard.isSupervisorOrOwns(returnObject.userId(), authentication)")
+    @PostAuthorize("@accessGuard.isAdminOrOwns(returnObject.userId(), authentication)")
     public Mono<NotificationResponse> getById(@PathVariable Long id) {
         return notificationService.getById(id);
     }
@@ -59,7 +59,7 @@ public class NotificationController {
             @AuthenticationPrincipal Jwt jwt
     ) {
         AuthenticatedUser actor = JwtSupport.authenticatedUser(jwt);
-        Long effectiveUserId = actor.isSupervisor() ? userId : actor.id();
+        Long effectiveUserId = actor.isAdmin() ? userId : actor.id();
         return notificationService.findAll(effectiveUserId, page, size)
                 .doOnNext(result -> response.getHeaders()
                         .add(Pagination.TOTAL_COUNT_HEADER, String.valueOf(result.getTotalElements())))
@@ -74,9 +74,9 @@ public class NotificationController {
     ) {
         AuthenticatedUser actor = JwtSupport.authenticatedUser(jwt);
         return notificationService.getById(id)
-                .map(body -> requireOwnerOrSupervisor(body, actor))
+                .map(body -> requireOwnerOrAdmin(body, actor))
                 .doOnNext(existing -> {
-                    if (!actor.isSupervisor()
+                    if (!actor.isAdmin()
                             && (!existing.title().equals(request.title())
                             || !existing.message().equals(request.message()))) {
                         throw new AccessDeniedException(
@@ -89,16 +89,16 @@ public class NotificationController {
 
     @DeleteMapping("/{id}")
     @ResponseStatus(HttpStatus.NO_CONTENT)
-    @PreAuthorize("hasRole('SUPERVISOR')")
+    @PreAuthorize("hasRole('ADMIN')")
     public Mono<Void> delete(@PathVariable Long id) {
         return notificationService.delete(id);
     }
 
-    private NotificationResponse requireOwnerOrSupervisor(
+    private NotificationResponse requireOwnerOrAdmin(
             NotificationResponse response,
             AuthenticatedUser actor
     ) {
-        if (!actor.isSupervisor() && !actor.owns(response.userId())) {
+        if (!actor.isAdmin() && !actor.owns(response.userId())) {
             throw new AccessDeniedException("Нельзя просматривать чужие уведомления");
         }
         return response;

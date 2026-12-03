@@ -26,7 +26,7 @@ public class TicketService {
         return Mono.fromCallable(() -> {
                     Ticket ticket = ticketRepository.findDetailedById(id)
                             .orElseThrow(() -> new ResourceNotFoundException("Билет не найден: id=" + id));
-                    requireOwnerOrSupervisor(ticket, actor);
+                    requireOwnerOrAdmin(ticket, actor);
                     return OrderMapper.toTicketResponse(ticket);
                 })
                 .subscribeOn(Schedulers.boundedElastic());
@@ -42,15 +42,15 @@ public class TicketService {
         return Mono.fromCallable(() -> {
                     Pagination.validate(page, size);
                     PageRequest pageable = PageRequest.of(page, size);
-                    Page<Ticket> tickets = actor.isSupervisor()
-                            ? findForSupervisor(eventId, status, pageable)
+                    Page<Ticket> tickets = actor.isAdmin()
+                            ? findForAdmin(eventId, status, pageable)
                             : findForOwner(actor.id(), eventId, status, pageable);
                     return tickets.map(OrderMapper::toTicketResponse);
                 })
                 .subscribeOn(Schedulers.boundedElastic());
     }
 
-    private Page<Ticket> findForSupervisor(Long eventId, TicketStatus status, PageRequest pageable) {
+    private Page<Ticket> findForAdmin(Long eventId, TicketStatus status, PageRequest pageable) {
         if (eventId != null && status != null) {
             return ticketRepository.findByEventIdAndStatus(eventId, status, pageable);
         }
@@ -76,8 +76,8 @@ public class TicketService {
         return ticketRepository.findByOrderUserId(userId, pageable);
     }
 
-    private void requireOwnerOrSupervisor(Ticket ticket, AuthenticatedUser actor) {
-        if (actor.isSupervisor()) {
+    private void requireOwnerOrAdmin(Ticket ticket, AuthenticatedUser actor) {
+        if (actor.isAdmin()) {
             return;
         }
         Long ownerId = ticket.getOrderItem() == null || ticket.getOrderItem().getOrder() == null

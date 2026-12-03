@@ -52,7 +52,7 @@ public class EventController {
 
     @DeleteMapping("/data")
     @ResponseStatus(HttpStatus.NO_CONTENT)
-    @PreAuthorize("hasRole('SUPERVISOR')")
+    @PreAuthorize("hasRole('ADMIN')")
     public Mono<Void> clearAllData() {
         return eventService.clearAllData();
     }

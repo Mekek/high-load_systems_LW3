@@ -8,28 +8,29 @@ public record AuthenticatedUser(Long id, String userName, Role role, long tokenV
         this(id, userName, role, 0L);
     }
 
-    public boolean isSupervisor() {
-        return role == Role.SUPERVISOR;
+    /** Полные права платформы. */
+    public boolean isAdmin() {
+        return role == Role.ADMIN;
     }
 
     /** Создание/правка каталога событий, тегов и типов билетов. */
     public boolean canManageCatalog() {
-        return role == Role.SUPERVISOR || role == Role.ADMIN;
+        return role == Role.ADMIN;
     }
 
     /** Модерация статуса события (ACTIVE / BLOCKED). */
     public boolean canModerate() {
-        return role == Role.SUPERVISOR || role == Role.CENSOR;
+        return role == Role.ADMIN || role == Role.CENSOR;
     }
 
     /** Просмотр всех событий независимо от статуса (PENDING / BLOCKED / ACTIVE). */
     public boolean canViewAllEvents() {
-        return role == Role.SUPERVISOR || role == Role.ADMIN || role == Role.CENSOR;
+        return role == Role.ADMIN || role == Role.CENSOR;
     }
 
-    /** Участие в событиях (регистрации и лист ожидания): только USER и SUPERVISOR. */
+    /** Участие в событиях (регистрации и лист ожидания): USER и ADMIN. */
     public boolean canParticipateInEvents() {
-        return role == Role.SUPERVISOR || role == Role.USER;
+        return role == Role.ADMIN || role == Role.USER;
     }
 
     public boolean owns(Long userId) {

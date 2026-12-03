@@ -11,9 +11,9 @@ public class AccessGuard {
         return actor != null && actor.owns(userId);
     }
 
-    public boolean isSupervisorOrOwns(Long userId, Authentication authentication) {
+    public boolean isAdminOrOwns(Long userId, Authentication authentication) {
         AuthenticatedUser actor = resolveActor(authentication);
-        return actor != null && (actor.isSupervisor() || actor.owns(userId));
+        return actor != null && (actor.isAdmin() || actor.owns(userId));
     }
 
     public boolean canManageCatalog(Authentication authentication) {
@@ -45,14 +45,14 @@ public class AccessGuard {
         AuthenticatedUser actor = resolveActor(authentication);
         return actor != null
                 && actor.canParticipateInEvents()
-                && (actor.isSupervisor() || actor.owns(userId));
+                && (actor.isAdmin() || actor.owns(userId));
     }
 
     public boolean canFilterParticipantRecords(Long userId, Authentication authentication) {
         AuthenticatedUser actor = resolveActor(authentication);
         return actor != null
                 && actor.canParticipateInEvents()
-                && (actor.isSupervisor() || userId == null || actor.owns(userId));
+                && (actor.isAdmin() || userId == null || actor.owns(userId));
     }
 
     private static AuthenticatedUser resolveActor(Authentication authentication) {

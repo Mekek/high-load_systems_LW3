@@ -33,7 +33,7 @@ public class OrderService {
     private final OrderPersistenceService persistenceService;
 
     public Mono<OrderResponse> create(CreateOrderRequest request, AuthenticatedUser actor) {
-        if (!actor.isSupervisor() && !actor.owns(request.userId())) {
+        if (!actor.isAdmin() && !actor.owns(request.userId())) {
             return Mono.error(new AccessDeniedException("Нельзя создать заказ для другого пользователя"));
         }
         return userClientService.getById(request.userId())
@@ -65,7 +65,7 @@ public class OrderService {
 
     public Mono<OrderResponse> getById(Long id, AuthenticatedUser actor) {
         return blocking(() -> persistenceService.getById(id))
-                .map(response -> requireOwnerOrSupervisor(response, actor));
+                .map(response -> requireOwnerOrAdmin(response, actor));
     }
 
     public Mono<Page<OrderResponse>> findAll(
@@ -74,7 +74,7 @@ public class OrderService {
             int size,
             AuthenticatedUser actor
     ) {
-        Long effectiveUserId = actor.isSupervisor() ? userId : actor.id();
+        Long effectiveUserId = actor.isAdmin() ? userId : actor.id();
         return blocking(() -> persistenceService.findAll(effectiveUserId, page, size));
     }
 
@@ -85,9 +85,9 @@ public class OrderService {
     ) {
         return getById(id, actor).flatMap(existing -> {
             if (request.status() == OrderStatus.CONFIRMED) {
-                if (!actor.isSupervisor()) {
+                if (!actor.isAdmin()) {
                     return Mono.error(new AccessDeniedException(
-                            "Подтверждать заказы может только supervisor"
+                            "Подтверждать заказы может только admin"
                     ));
                 }
                 return blocking(() -> persistenceService.confirm(id));
@@ -102,7 +102,7 @@ public class OrderService {
     }
 
     public Mono<OrderResponse> cancel(OrderResponse order, AuthenticatedUser actor) {
-        if(!actor.isSupervisor() && !actor.owns(order.userId())) {
+        if(!actor.isAdmin() && !actor.owns(order.userId())) {
             return Mono.error(new AccessDeniedException(
                     "Нельзя отменить чужой заказ"
             ));
@@ -173,8 +173,8 @@ public class OrderService {
         return Mono.fromCallable(action).subscribeOn(Schedulers.boundedElastic());
     }
 
-    private OrderResponse requireOwnerOrSupervisor(OrderResponse response, AuthenticatedUser actor) {
-        if (!actor.isSupervisor() && !actor.owns(response.userId())) {
+    private OrderResponse requireOwnerOrAdmin(OrderResponse response, AuthenticatedUser actor) {
+        if (!actor.isAdmin() && !actor.owns(response.userId())) {
             throw new AccessDeniedException("Нельзя просматривать чужой заказ");
         }
         return response;

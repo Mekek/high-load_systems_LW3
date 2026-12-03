@@ -38,7 +38,7 @@ public class OrderController {
 
     @PostMapping
     @ResponseStatus(HttpStatus.CREATED)
-    @PreAuthorize("hasAnyRole('USER', 'SUPERVISOR') and @accessGuard.isSupervisorOrOwns(#request.userId(), authentication)")
+    @PreAuthorize("hasAnyRole('USER', 'ADMIN') and @accessGuard.isAdminOrOwns(#request.userId(), authentication)")
     public Mono<OrderResponse> create(
             @Valid @RequestBody CreateOrderRequest request,
             @AuthenticationPrincipal Jwt jwt
@@ -48,7 +48,7 @@ public class OrderController {
 
     @PostMapping("/bulk")
     @ResponseStatus(HttpStatus.CREATED)
-    @PreAuthorize("hasRole('SUPERVISOR')")
+    @PreAuthorize("hasRole('ADMIN')")
     public Mono<List<OrderResponse>> createBulk(
             @Valid @RequestBody BulkCreateOrdersRequest request,
             @AuthenticationPrincipal Jwt jwt
@@ -58,13 +58,13 @@ public class OrderController {
 
     @DeleteMapping("/data")
     @ResponseStatus(HttpStatus.NO_CONTENT)
-    @PreAuthorize("hasRole('SUPERVISOR')")
+    @PreAuthorize("hasRole('ADMIN')")
     public Mono<Void> clearAllData() {
         return orderService.clearAllData();
     }
 
     @GetMapping("/{id}")
-    @PostAuthorize("@accessGuard.isSupervisorOrOwns(returnObject.userId(), authentication)")
+    @PostAuthorize("@accessGuard.isAdminOrOwns(returnObject.userId(), authentication)")
     public Mono<OrderResponse> getById(
             @PathVariable Long id,
             @AuthenticationPrincipal Jwt jwt

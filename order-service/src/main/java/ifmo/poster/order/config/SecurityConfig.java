@@ -50,9 +50,9 @@ public class SecurityConfig {
                 .authorizeExchange(exchange -> exchange
                         .pathMatchers("/actuator/health", "/v3/api-docs/**", "/swagger-ui/**", "/webjars/**")
                         .permitAll()
-                        .pathMatchers(HttpMethod.POST, "/api/orders/bulk").hasRole("SUPERVISOR")
-                        .pathMatchers(HttpMethod.DELETE, "/api/orders/data").hasRole("SUPERVISOR")
-                        .pathMatchers(HttpMethod.POST, "/api/orders").hasAnyRole("USER", "SUPERVISOR")
+                        .pathMatchers(HttpMethod.POST, "/api/orders/bulk").hasRole("ADMIN")
+                        .pathMatchers(HttpMethod.DELETE, "/api/orders/data").hasRole("ADMIN")
+                        .pathMatchers(HttpMethod.POST, "/api/orders").hasAnyRole("USER", "ADMIN")
                         .pathMatchers(HttpMethod.PUT, "/api/orders/*/status").authenticated()
                         .pathMatchers(HttpMethod.GET, "/api/orders/**", "/api/tickets/**").authenticated()
                         .anyExchange().authenticated())

@@ -84,10 +84,10 @@ public class WaitlistService {
     public Mono<WaitlistResponse> update(Long id, UpdateWaitlistRequest request, AuthenticatedUser actor) {
         return requireWaitlist(id)
                 .flatMap(waitlist -> {
-                    if (!actor.isSupervisor() && !actor.owns(waitlist.getUserId())) {
+                    if (!actor.isAdmin() && !actor.owns(waitlist.getUserId())) {
                         return Mono.error(new AccessDeniedException("Нельзя управлять чужим листом ожидания"));
                     }
-                    if (!actor.isSupervisor() && request.status() != WaitlistStatus.CANCELLED) {
+                    if (!actor.isAdmin() && request.status() != WaitlistStatus.CANCELLED) {
                         return Mono.error(new AccessDeniedException(
                                 "Пользователь может изменить статус заявки только на CANCELLED"
                         ));

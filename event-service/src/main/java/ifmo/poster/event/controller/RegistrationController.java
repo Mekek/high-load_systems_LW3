@@ -61,7 +61,7 @@ public class RegistrationController {
             @AuthenticationPrincipal Jwt jwt
     ) {
         AuthenticatedUser actor = JwtSupport.authenticatedUser(jwt);
-        Long effectiveUserId = actor.isSupervisor() ? userId : actor.id();
+        Long effectiveUserId = actor.isAdmin() ? userId : actor.id();
         return registrationService.findAll(eventId, effectiveUserId, page, size)
                 .doOnNext(tuple -> response.getHeaders()
                         .add(Pagination.TOTAL_COUNT_HEADER, String.valueOf(tuple.getT2())))
@@ -77,7 +77,7 @@ public class RegistrationController {
     ) {
         AuthenticatedUser actor = JwtSupport.authenticatedUser(jwt);
         return registrationService.getById(id)
-                .map(body -> requireOwnerOrSupervisor(body, actor))
+                .map(body -> requireOwnerOrAdmin(body, actor))
                 .flatMap(ignored -> registrationService.update(id, request));
     }
 
@@ -90,20 +90,20 @@ public class RegistrationController {
     ) {
         AuthenticatedUser actor = JwtSupport.authenticatedUser(jwt);
         return registrationService.getById(id)
-                .map(body -> requireOwnerOrSupervisor(body, actor))
+                .map(body -> requireOwnerOrAdmin(body, actor))
                 .flatMap(ignored -> registrationService.delete(id));
     }
 
-    private RegistrationResponse requireOwnerOrSupervisor(
+    private RegistrationResponse requireOwnerOrAdmin(
             RegistrationResponse response,
             AuthenticatedUser actor
     ) {
-        requireOwnerOrSupervisor(response.userId(), actor);
+        requireOwnerOrAdmin(response.userId(), actor);
         return response;
     }
 
-    private void requireOwnerOrSupervisor(Long userId, AuthenticatedUser actor) {
-        if (!actor.isSupervisor() && !actor.owns(userId)) {
+    private void requireOwnerOrAdmin(Long userId, AuthenticatedUser actor) {
+        if (!actor.isAdmin() && !actor.owns(userId)) {
             throw new AccessDeniedException("Нельзя управлять чужой регистрацией");
         }
     }

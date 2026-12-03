@@ -61,7 +61,7 @@ public class WaitlistController {
             @AuthenticationPrincipal Jwt jwt
     ) {
         AuthenticatedUser actor = JwtSupport.authenticatedUser(jwt);
-        Long effectiveUserId = actor.isSupervisor() ? userId : actor.id();
+        Long effectiveUserId = actor.isAdmin() ? userId : actor.id();
         return waitlistService.findAll(eventId, effectiveUserId, page, size)
                 .doOnNext(tuple -> response.getHeaders()
                         .add(Pagination.TOTAL_COUNT_HEADER, String.valueOf(tuple.getT2())))
@@ -77,7 +77,7 @@ public class WaitlistController {
     ) {
         AuthenticatedUser actor = JwtSupport.authenticatedUser(jwt);
         return waitlistService.getById(id)
-                .map(body -> requireOwnerOrSupervisor(body, actor))
+                .map(body -> requireOwnerOrAdmin(body, actor))
                 .flatMap(ignored -> waitlistService.update(id, request, actor));
     }
 
@@ -90,17 +90,17 @@ public class WaitlistController {
     ) {
         AuthenticatedUser actor = JwtSupport.authenticatedUser(jwt);
         return waitlistService.getById(id)
-                .map(body -> requireOwnerOrSupervisor(body, actor))
+                .map(body -> requireOwnerOrAdmin(body, actor))
                 .flatMap(ignored -> waitlistService.delete(id));
     }
 
-    private WaitlistResponse requireOwnerOrSupervisor(WaitlistResponse response, AuthenticatedUser actor) {
-        requireOwnerOrSupervisor(response.userId(), actor);
+    private WaitlistResponse requireOwnerOrAdmin(WaitlistResponse response, AuthenticatedUser actor) {
+        requireOwnerOrAdmin(response.userId(), actor);
         return response;
     }
 
-    private void requireOwnerOrSupervisor(Long userId, AuthenticatedUser actor) {
-        if (!actor.isSupervisor() && !actor.owns(userId)) {
+    private void requireOwnerOrAdmin(Long userId, AuthenticatedUser actor) {
+        if (!actor.isAdmin() && !actor.owns(userId)) {
             throw new AccessDeniedException("Нельзя управлять чужим листом ожидания");
         }
     }
