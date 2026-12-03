@@ -1,19 +1,21 @@
 package ifmo.poster.user.service;
 
+import ifmo.poster.contracts.exception.ResourceNotFoundException;
+import ifmo.poster.contracts.support.Pagination;
+import ifmo.poster.security.AuthenticatedUser;
 import ifmo.poster.user.dto.CreateNotificationRequest;
 import ifmo.poster.user.dto.NotificationResponse;
 import ifmo.poster.user.dto.UpdateNotificationRequest;
 import ifmo.poster.user.entity.Notification;
 import ifmo.poster.user.entity.User;
-import ifmo.poster.contracts.exception.ResourceNotFoundException;
 import ifmo.poster.user.mapper.NotificationMapper;
 import ifmo.poster.user.repository.NotificationRepository;
 import ifmo.poster.user.repository.UserRepository;
-import ifmo.poster.contracts.support.Pagination;
 import lombok.RequiredArgsConstructor;
 import org.springframework.data.domain.Page;
 import org.springframework.data.domain.PageRequest;
 import org.springframework.data.domain.Pageable;
+import org.springframework.security.access.AccessDeniedException;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.support.TransactionTemplate;
 import reactor.core.publisher.Mono;
@@ -43,24 +45,43 @@ public class NotificationService {
                 .subscribeOn(Schedulers.boundedElastic());
     }
 
-    public Mono<Page<NotificationResponse>> findAll(Long userId, int page, int size) {
+    public Mono<Page<NotificationResponse>> findAll(Long userId, int page, int size, AuthenticatedUser actor) {
         return Mono.fromCallable(() -> {
                     Pagination.validate(page, size);
+                    Long effectiveUserId = actor.isAdmin() ? userId : actor.id();
                     Pageable pageable = PageRequest.of(page, size);
-                    if (userId != null) {
-                        requireUser(userId);
+                    if (effectiveUserId != null) {
+                        requireUser(effectiveUserId);
                         return notificationRepository
-                                .findByUserIdOrderByCreatedAtDesc(userId, pageable)
+                                .findByUserIdOrderByCreatedAtDesc(effectiveUserId, pageable)
                                 .map(NotificationMapper::toResponse);
+                    }
+                    if (!actor.isAdmin()) {
+                        throw new AccessDeniedException("Нельзя просматривать чужие уведомления");
                     }
                     return notificationRepository.findAll(pageable).map(NotificationMapper::toResponse);
                 })
                 .subscribeOn(Schedulers.boundedElastic());
     }
 
-    public Mono<NotificationResponse> update(Long id, UpdateNotificationRequest request) {
+    public Mono<NotificationResponse> update(
+            Long id,
+            UpdateNotificationRequest request,
+            AuthenticatedUser actor
+    ) {
         return Mono.fromCallable(() -> transactionTemplate.execute(status -> {
                     Notification notification = requireNotification(id);
+                    Long ownerId = notification.getUser().getId();
+                    if (!actor.isAdmin() && !actor.owns(ownerId)) {
+                        throw new AccessDeniedException("Нельзя просматривать чужие уведомления");
+                    }
+                    if (!actor.isAdmin()
+                            && (!notification.getTitle().equals(request.title())
+                            || !notification.getMessage().equals(request.message()))) {
+                        throw new AccessDeniedException(
+                                "Пользователь может изменять только статус прочтения уведомления"
+                        );
+                    }
                     NotificationMapper.updateEntity(notification, request);
                     return NotificationMapper.toResponse(notificationRepository.save(notification));
                 }))

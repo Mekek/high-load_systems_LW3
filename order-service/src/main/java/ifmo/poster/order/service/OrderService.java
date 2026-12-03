@@ -102,21 +102,25 @@ public class OrderService {
     }
 
     public Mono<OrderResponse> cancel(OrderResponse order, AuthenticatedUser actor) {
-        if(!actor.isAdmin() && !actor.owns(order.userId())) {
+        if (!actor.isAdmin() && !actor.owns(order.userId())) {
             return Mono.error(new AccessDeniedException(
                     "Нельзя отменить чужой заказ"
             ));
         }
 
-        return userClientService.getById(order.userId())
-                .flatMap(user -> {
+        // isActive проверяет право покупателя оформить/вести заказ; admin может отменить и inactive.
+        Mono<List<String>> reservationIds = actor.isAdmin()
+                ? blocking(() -> persistenceService.reservationIdsForCancellation(order.id()))
+                : userClientService.getById(order.userId()).flatMap(user -> {
                     if (!user.isActive()) {
-                        return Mono.<List<String>>error(new AccessDeniedException(
+                        return Mono.error(new AccessDeniedException(
                                 "Учётная запись пользователя отключена или заблокирована"
                         ));
                     }
                     return blocking(() -> persistenceService.reservationIdsForCancellation(order.id()));
-                })
+                });
+
+        return reservationIds
                 .flatMapMany(Flux::fromIterable)
                 .concatMap(reservationId -> eventClientService.cancelReservation(reservationId)
                         .onErrorResume(error -> {

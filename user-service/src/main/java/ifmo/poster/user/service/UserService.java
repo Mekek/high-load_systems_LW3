@@ -1,5 +1,6 @@
 package ifmo.poster.user.service;
 
+import ifmo.poster.contracts.enums.Role;
 import ifmo.poster.contracts.user.UserDto;
 import ifmo.poster.user.dto.ChangePasswordRequest;
 import ifmo.poster.user.dto.CreateUserRequest;
@@ -103,7 +104,12 @@ public class UserService {
                         throw new AccessDeniedException("Пользователь не может менять собственную роль");
                     }
                     assertUnique(request.userName(), request.email(), id);
+                    String previousUserName = user.getUserName();
+                    Role previousRole = user.getRole();
                     UserMapper.updateEntity(user, request);
+                    if (!previousUserName.equals(user.getUserName()) || previousRole != user.getRole()) {
+                        user.incrementTokenVersion();
+                    }
                     return UserMapper.toResponse(userRepository.save(user));
                 }))
                 .subscribeOn(Schedulers.boundedElastic());
@@ -112,9 +118,13 @@ public class UserService {
     public Mono<UserResponse> updateStatus(Long id, UpdateUserStatusRequest request) {
         return Mono.fromCallable(() -> transactionTemplate.execute(status -> {
                     User user = requireUser(id);
-                    user.setEnabled(request.enabled());
-                    user.setLocked(request.locked());
-                    user.incrementTokenVersion();
+                    boolean enabled = request.enabled();
+                    boolean locked = request.locked();
+                    if (user.isEnabled() != enabled || user.isLocked() != locked) {
+                        user.setEnabled(enabled);
+                        user.setLocked(locked);
+                        user.incrementTokenVersion();
+                    }
                     return UserMapper.toResponse(userRepository.save(user));
                 }))
                 .subscribeOn(Schedulers.boundedElastic());

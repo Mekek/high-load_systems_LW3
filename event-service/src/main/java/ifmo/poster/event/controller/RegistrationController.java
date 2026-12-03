@@ -12,7 +12,6 @@ import java.util.List;
 import lombok.RequiredArgsConstructor;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.server.reactive.ServerHttpResponse;
-import org.springframework.security.access.AccessDeniedException;
 import org.springframework.security.access.prepost.PostAuthorize;
 import org.springframework.security.access.prepost.PreAuthorize;
 import org.springframework.security.core.annotation.AuthenticationPrincipal;
@@ -61,8 +60,7 @@ public class RegistrationController {
             @AuthenticationPrincipal Jwt jwt
     ) {
         AuthenticatedUser actor = JwtSupport.authenticatedUser(jwt);
-        Long effectiveUserId = actor.isAdmin() ? userId : actor.id();
-        return registrationService.findAll(eventId, effectiveUserId, page, size)
+        return registrationService.findAll(eventId, userId, page, size, actor)
                 .doOnNext(tuple -> response.getHeaders()
                         .add(Pagination.TOTAL_COUNT_HEADER, String.valueOf(tuple.getT2())))
                 .map(tuple -> tuple.getT1());
@@ -75,10 +73,7 @@ public class RegistrationController {
             @Valid @RequestBody UpdateRegistrationRequest request,
             @AuthenticationPrincipal Jwt jwt
     ) {
-        AuthenticatedUser actor = JwtSupport.authenticatedUser(jwt);
-        return registrationService.getById(id)
-                .map(body -> requireOwnerOrAdmin(body, actor))
-                .flatMap(ignored -> registrationService.update(id, request));
+        return registrationService.update(id, request, JwtSupport.authenticatedUser(jwt));
     }
 
     @DeleteMapping("/{id}")
@@ -88,23 +83,6 @@ public class RegistrationController {
             @PathVariable Long id,
             @AuthenticationPrincipal Jwt jwt
     ) {
-        AuthenticatedUser actor = JwtSupport.authenticatedUser(jwt);
-        return registrationService.getById(id)
-                .map(body -> requireOwnerOrAdmin(body, actor))
-                .flatMap(ignored -> registrationService.delete(id));
-    }
-
-    private RegistrationResponse requireOwnerOrAdmin(
-            RegistrationResponse response,
-            AuthenticatedUser actor
-    ) {
-        requireOwnerOrAdmin(response.userId(), actor);
-        return response;
-    }
-
-    private void requireOwnerOrAdmin(Long userId, AuthenticatedUser actor) {
-        if (!actor.isAdmin() && !actor.owns(userId)) {
-            throw new AccessDeniedException("Нельзя управлять чужой регистрацией");
-        }
+        return registrationService.delete(id, JwtSupport.authenticatedUser(jwt));
     }
 }

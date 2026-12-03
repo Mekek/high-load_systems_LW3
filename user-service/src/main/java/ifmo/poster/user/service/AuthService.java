@@ -138,10 +138,10 @@ public class AuthService {
             if (domainUser.getTokenVersion() != refreshUser.tokenVersion()) {
                 throw new AuthenticationFailedException("Токен отозван, выполните вход повторно");
             }
-            if (!domainUser.isEnabled()) {
+            if (!userDetails.isEnabled()) {
                 throw new AuthenticationFailedException("Учётная запись отключена");
             }
-            if (domainUser.isLocked()) {
+            if (!userDetails.isAccountNonLocked()) {
                 throw new AuthenticationFailedException("Учётная запись заблокирована");
             }
             try {

@@ -322,18 +322,7 @@ class UserApiIT {
                 .exchange()
                 .expectStatus().isUnauthorized();
 
-        // Корректный refreshToken возвращает новую пару, а обновлённая роль подтягивается из БД
-        webTestClient.put()
-                .uri("/api/users/{id}", userId)
-                .contentType(MediaType.APPLICATION_JSON)
-                .bodyValue(Map.of(
-                        "userName", "login_user",
-                        "email", "login@example.com",
-                        "role", Role.ADMIN.name()
-                ))
-                .exchange()
-                .expectStatus().isOk();
-
+        // Корректный refreshToken возвращает новую пару
         @SuppressWarnings("unchecked")
         Map<String, Object> refreshed = webTestClient.mutate()
                 .defaultHeaders(headers -> headers.remove(HttpHeaders.AUTHORIZATION))
@@ -350,8 +339,9 @@ class UserApiIT {
 
         assertThat(refreshed).isNotNull();
         String newAccessToken = (String) refreshed.get("accessToken");
+        String newRefreshToken = (String) refreshed.get("refreshToken");
         assertThat(newAccessToken).isNotBlank().isNotEqualTo(accessToken);
-        assertThat(refreshed.get("refreshToken")).asString().isNotBlank();
+        assertThat(newRefreshToken).isNotBlank();
 
         // Повторное использование погашенного refreshToken отклоняется
         webTestClient.mutate()
@@ -364,8 +354,54 @@ class UserApiIT {
                 .exchange()
                 .expectStatus().isUnauthorized();
 
+        // Смена роли поднимает tokenVersion — старые access/refresh отзываются
+        webTestClient.put()
+                .uri("/api/users/{id}", userId)
+                .contentType(MediaType.APPLICATION_JSON)
+                .bodyValue(Map.of(
+                        "userName", "login_user",
+                        "email", "login@example.com",
+                        "role", Role.ADMIN.name()
+                ))
+                .exchange()
+                .expectStatus().isOk();
+
         webTestClient.mutate()
                 .defaultHeaders(headers -> headers.setBearerAuth(newAccessToken))
+                .build()
+                .get()
+                .uri("/api/users/me")
+                .exchange()
+                .expectStatus().isUnauthorized();
+
+        webTestClient.mutate()
+                .defaultHeaders(headers -> headers.remove(HttpHeaders.AUTHORIZATION))
+                .build()
+                .post()
+                .uri("/api/auth/refresh")
+                .contentType(MediaType.APPLICATION_JSON)
+                .bodyValue(Map.of("refreshToken", newRefreshToken))
+                .exchange()
+                .expectStatus().isUnauthorized();
+
+        @SuppressWarnings("unchecked")
+        Map<String, Object> reLogin = webTestClient.post()
+                .uri("/api/auth/login")
+                .contentType(MediaType.APPLICATION_JSON)
+                .bodyValue(Map.of(
+                        "userName", "login_user",
+                        "password", "Password1!"
+                ))
+                .exchange()
+                .expectStatus().isOk()
+                .expectBody(Map.class)
+                .returnResult()
+                .getResponseBody();
+        assertThat(reLogin).isNotNull();
+        String adminAccessToken = (String) reLogin.get("accessToken");
+
+        webTestClient.mutate()
+                .defaultHeaders(headers -> headers.setBearerAuth(adminAccessToken))
                 .build()
                 .get()
                 .uri("/api/users/me")
@@ -735,7 +771,7 @@ class UserApiIT {
                 .exchange()
                 .expectStatus().isOk();
 
-        // Смена роли делает прежний accessToken с устаревшей ролью недействительным
+        // Смена роли поднимает tokenVersion — прежние access и refresh недействительны
         webTestClient.put()
                 .uri("/api/users/{id}", userId)
                 .contentType(MediaType.APPLICATION_JSON)
@@ -755,8 +791,7 @@ class UserApiIT {
                 .exchange()
                 .expectStatus().isUnauthorized();
 
-        @SuppressWarnings("unchecked")
-        Map<String, Object> refreshed = webTestClient.mutate()
+        webTestClient.mutate()
                 .defaultHeaders(headers -> headers.remove(HttpHeaders.AUTHORIZATION))
                 .build()
                 .post()
@@ -764,12 +799,24 @@ class UserApiIT {
                 .contentType(MediaType.APPLICATION_JSON)
                 .bodyValue(Map.of("refreshToken", refreshToken))
                 .exchange()
+                .expectStatus().isUnauthorized();
+
+        @SuppressWarnings("unchecked")
+        Map<String, Object> reLogin = webTestClient.post()
+                .uri("/api/auth/login")
+                .contentType(MediaType.APPLICATION_JSON)
+                .bodyValue(Map.of(
+                        "userName", "token_victim",
+                        "password", "Password1!"
+                ))
+                .exchange()
                 .expectStatus().isOk()
                 .expectBody(Map.class)
                 .returnResult()
                 .getResponseBody();
-        assertThat(refreshed).isNotNull();
-        String adminAccessToken = (String) refreshed.get("accessToken");
+        assertThat(reLogin).isNotNull();
+        String adminAccessToken = (String) reLogin.get("accessToken");
+        String adminRefreshToken = (String) reLogin.get("refreshToken");
 
         // Удаление пользователя мгновенно отзывает актуальный accessToken и refreshToken
         webTestClient.delete()
@@ -791,7 +838,7 @@ class UserApiIT {
                 .post()
                 .uri("/api/auth/refresh")
                 .contentType(MediaType.APPLICATION_JSON)
-                .bodyValue(Map.of("refreshToken", refreshToken))
+                .bodyValue(Map.of("refreshToken", adminRefreshToken))
                 .exchange()
                 .expectStatus().isUnauthorized();
     }

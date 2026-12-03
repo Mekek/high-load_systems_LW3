@@ -187,20 +187,24 @@ public final class JwtSupport {
         };
     }
 
+    /**
+     * Сверка JWT с актуальным состоянием учётки (аналог проверок {@code UserDetails}
+     * на login: enabled / non-locked + роль и версия токена для отзыва).
+     */
     public static void validateActiveUser(AuthenticatedUser actor, UserDto current) {
         if (current == null) {
             throw new InvalidBearerTokenException("Учётная запись не найдена или удалена");
         }
-        if (!Boolean.TRUE.equals(current.enabled())) {
+        if (!current.enabled()) {
             throw new InvalidBearerTokenException("Учётная запись отключена");
         }
-        if (Boolean.TRUE.equals(current.locked())) {
+        if (current.locked()) {
             throw new InvalidBearerTokenException("Учётная запись заблокирована");
         }
         if (current.role() != actor.role()) {
             throw new InvalidBearerTokenException("Роль пользователя изменилась, выполните вход повторно");
         }
-        if (current.resolvedTokenVersion() != actor.tokenVersion()) {
+        if (current.tokenVersion() != actor.tokenVersion()) {
             throw new InvalidBearerTokenException("Токен отозван, выполните вход повторно");
         }
     }

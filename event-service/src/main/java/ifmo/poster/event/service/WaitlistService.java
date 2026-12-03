@@ -57,27 +57,32 @@ public class WaitlistService {
                 )))
                 .switchIfEmpty(Mono.defer(() -> {
                     TicketWaitlist entity = WaitlistMapper.toEntity(request);
-                    validateOrThrow(entity); 
-                    
+                    validateOrThrow(entity);
                     return waitlistRepository.save(entity);
                 }))
-                .flatMap(saved -> Mono.just(WaitlistMapper.toResponse(saved)));
-        
+                .map(WaitlistMapper::toResponse);
+
         return transactionalOperator.transactional(pipeline);
     }
 
     public Mono<WaitlistResponse> getById(Long id) {
-        return requireWaitlist(id)
-                .flatMap(waitlist -> Mono.just(WaitlistMapper.toResponse(waitlist)));
+        return requireWaitlist(id).map(WaitlistMapper::toResponse);
     }
 
-    public Mono<Tuple2<List<WaitlistResponse>, Long>> findAll(Long eventId, Long userId, int page, int size) {
+    public Mono<Tuple2<List<WaitlistResponse>, Long>> findAll(
+            Long eventId,
+            Long userId,
+            int page,
+            int size,
+            AuthenticatedUser actor
+    ) {
+        Long effectiveUserId = actor.isAdmin() ? userId : actor.id();
         long offset = Pagination.offset(page, size);
         Mono<List<WaitlistResponse>> items = waitlistRepository
-                .findFilteredPaged(eventId, userId, size, offset)
-                .flatMap(waitlist -> Mono.just(WaitlistMapper.toResponse(waitlist)))
+                .findFilteredPaged(eventId, effectiveUserId, size, offset)
+                .map(WaitlistMapper::toResponse)
                 .collectList();
-        Mono<Long> total = waitlistRepository.countFiltered(eventId, userId);
+        Mono<Long> total = waitlistRepository.countFiltered(eventId, effectiveUserId);
         return Mono.zip(items, total);
     }
 
@@ -94,14 +99,19 @@ public class WaitlistService {
                     }
                     WaitlistMapper.updateEntity(waitlist, request);
                     validateOrThrow(waitlist);
-
                     return waitlistRepository.save(waitlist);
                 })
-                .flatMap(saved -> Mono.just(WaitlistMapper.toResponse(saved)));
+                .map(WaitlistMapper::toResponse);
     }
 
-    public Mono<Void> delete(Long id) {
-        return requireWaitlist(id).flatMap(waitlist -> waitlistRepository.deleteById(id));
+    public Mono<Void> delete(Long id, AuthenticatedUser actor) {
+        return requireWaitlist(id)
+                .flatMap(waitlist -> {
+                    if (!actor.isAdmin() && !actor.owns(waitlist.getUserId())) {
+                        return Mono.error(new AccessDeniedException("Нельзя управлять чужим листом ожидания"));
+                    }
+                    return waitlistRepository.deleteById(id);
+                });
     }
 
     private Mono<TicketWaitlist> requireWaitlist(Long id) {

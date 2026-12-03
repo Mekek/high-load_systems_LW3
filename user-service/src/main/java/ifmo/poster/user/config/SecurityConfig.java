@@ -5,12 +5,10 @@ import com.nimbusds.jose.jwk.RSAKey;
 import com.nimbusds.jose.jwk.source.ImmutableJWKSet;
 import com.nimbusds.jose.jwk.source.JWKSource;
 import com.nimbusds.jose.proc.SecurityContext;
-import ifmo.poster.contracts.user.UserDto;
 import ifmo.poster.security.AccessGuard;
 import ifmo.poster.security.JwtSupport;
 import ifmo.poster.security.SecurityErrorHandlers;
-import ifmo.poster.user.mapper.UserMapper;
-import ifmo.poster.user.repository.UserRepository;
+import ifmo.poster.user.security.LocalUserStatusLookup;
 import java.security.interfaces.RSAPublicKey;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.context.annotation.Bean;
@@ -41,7 +39,7 @@ public class SecurityConfig {
     @Bean
     SecurityWebFilterChain securityWebFilterChain(
             ServerHttpSecurity http,
-            UserRepository userRepository,
+            LocalUserStatusLookup userStatusLookup,
             @Value("${security.internal.token}") String internalToken
     ) {
         return http
@@ -74,12 +72,10 @@ public class SecurityConfig {
                         .accessDeniedHandler(SecurityErrorHandlers.accessDeniedHandler()))
                 .oauth2ResourceServer(resourceServer -> resourceServer
                         .jwt(jwt -> jwt.jwtAuthenticationConverter(JwtSupport.authenticationConverter(actor ->
-                                Mono.fromRunnable(() -> {
-                                            UserDto current = userRepository.findById(actor.id())
-                                                    .map(UserMapper::toContract)
-                                                    .orElse(null);
-                                            JwtSupport.validateActiveUser(actor, current);
-                                        })
+                                Mono.fromRunnable(() -> JwtSupport.validateActiveUser(
+                                                actor,
+                                                userStatusLookup.findById(actor.id())
+                                        ))
                                         .subscribeOn(Schedulers.boundedElastic())
                                         .then()))))
                 .build();

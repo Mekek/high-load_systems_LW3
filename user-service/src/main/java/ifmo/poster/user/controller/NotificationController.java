@@ -1,19 +1,18 @@
 package ifmo.poster.user.controller;
 
 import ifmo.poster.contracts.support.Pagination;
+import ifmo.poster.security.AuthenticatedUser;
+import ifmo.poster.security.JwtSupport;
 import ifmo.poster.user.dto.CreateNotificationRequest;
 import ifmo.poster.user.dto.NotificationResponse;
 import ifmo.poster.user.dto.UpdateNotificationRequest;
 import ifmo.poster.user.service.NotificationService;
-import ifmo.poster.security.AuthenticatedUser;
-import ifmo.poster.security.JwtSupport;
 import jakarta.validation.Valid;
 import java.util.List;
 import lombok.RequiredArgsConstructor;
 import org.springframework.data.domain.Page;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.server.reactive.ServerHttpResponse;
-import org.springframework.security.access.AccessDeniedException;
 import org.springframework.security.access.prepost.PostAuthorize;
 import org.springframework.security.access.prepost.PreAuthorize;
 import org.springframework.security.core.annotation.AuthenticationPrincipal;
@@ -59,8 +58,7 @@ public class NotificationController {
             @AuthenticationPrincipal Jwt jwt
     ) {
         AuthenticatedUser actor = JwtSupport.authenticatedUser(jwt);
-        Long effectiveUserId = actor.isAdmin() ? userId : actor.id();
-        return notificationService.findAll(effectiveUserId, page, size)
+        return notificationService.findAll(userId, page, size, actor)
                 .doOnNext(result -> response.getHeaders()
                         .add(Pagination.TOTAL_COUNT_HEADER, String.valueOf(result.getTotalElements())))
                 .map(Page::getContent);
@@ -72,19 +70,7 @@ public class NotificationController {
             @Valid @RequestBody UpdateNotificationRequest request,
             @AuthenticationPrincipal Jwt jwt
     ) {
-        AuthenticatedUser actor = JwtSupport.authenticatedUser(jwt);
-        return notificationService.getById(id)
-                .map(body -> requireOwnerOrAdmin(body, actor))
-                .doOnNext(existing -> {
-                    if (!actor.isAdmin()
-                            && (!existing.title().equals(request.title())
-                            || !existing.message().equals(request.message()))) {
-                        throw new AccessDeniedException(
-                                "Пользователь может изменять только статус прочтения уведомления"
-                        );
-                    }
-                })
-                .flatMap(ignored -> notificationService.update(id, request));
+        return notificationService.update(id, request, JwtSupport.authenticatedUser(jwt));
     }
 
     @DeleteMapping("/{id}")
@@ -92,15 +78,5 @@ public class NotificationController {
     @PreAuthorize("hasRole('ADMIN')")
     public Mono<Void> delete(@PathVariable Long id) {
         return notificationService.delete(id);
-    }
-
-    private NotificationResponse requireOwnerOrAdmin(
-            NotificationResponse response,
-            AuthenticatedUser actor
-    ) {
-        if (!actor.isAdmin() && !actor.owns(response.userId())) {
-            throw new AccessDeniedException("Нельзя просматривать чужие уведомления");
-        }
-        return response;
     }
 }
