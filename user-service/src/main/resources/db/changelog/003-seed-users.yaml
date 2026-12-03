@@ -2,6 +2,8 @@ databaseChangeLog:
   - changeSet:
       id: 003-seed-users
       author: dev
+      # Старый checksum до смены ролей менеджеров ADMIN→USER (роль чинит 010)
+      validCheckSum: 9:3f19414e00a8b7e76ba43543b0e15c8d
       changes:
         - insert:
             tableName: users
